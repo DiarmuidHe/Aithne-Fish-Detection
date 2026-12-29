@@ -8,6 +8,7 @@ import { useToast } from '@/components/base/toast';
 import { formatCount, plural } from '@/lib/format';
 import type { Selection } from '@/hooks/use-selection';
 
+import { ProcessingDialog } from './processing-dialog';
 import styles from './library.module.css';
 
 /**
@@ -26,10 +27,11 @@ export function BulkBar({
     null,
   );
   const [confirmAnnotate, setConfirmAnnotate] = React.useState(false);
+  const [chooseModel, setChooseModel] = React.useState(false);
 
   if (selection.count === 0) return null;
 
-  async function run(action: 'process' | 'annotate') {
+  async function run(action: 'process' | 'annotate', modelId?: string) {
     const ids = selection.ids;
     setBusy({ action, done: 0, total: ids.length });
     const results: { ok: boolean; error?: string }[] = [];
@@ -38,7 +40,7 @@ export function BulkBar({
     for (let index = 0; index < ids.length; index += CHUNK) {
       const chunk = ids.slice(index, index + CHUNK);
       try {
-        const response = await runBatch(action, chunk);
+        const response = await runBatch(action, chunk, modelId);
         results.push(...response.results);
       } catch (error) {
         results.push(
@@ -90,7 +92,7 @@ export function BulkBar({
 
       <Toolbar.Button
         render={<Button variant="primary" size="small" disabled={busy !== null} />}
-        onClick={() => void run('process')}
+        onClick={() => setChooseModel(true)}
       >
         Process
       </Toolbar.Button>
@@ -137,6 +139,13 @@ export function BulkBar({
           setConfirmAnnotate(false);
           void run('annotate');
         }}
+      />
+      <ProcessingDialog
+        open={chooseModel}
+        onOpenChange={setChooseModel}
+        onProcess={(modelId) => void run('process', modelId)}
+        title={`Process ${plural(selection.count, 'video')}`}
+        replacesTracks
       />
     </Toolbar.Root>
   );

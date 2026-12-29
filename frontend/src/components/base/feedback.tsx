@@ -25,15 +25,14 @@ const STATUS_WORDS: Record<string, string> = {
 };
 
 /**
- * A status is a word first. The colour repeats it, so an operator who cannot
+ * A status is a plain word: no box and no dot. The colour repeats it, so an operator who cannot
  * distinguish the hues loses nothing. Work in progress gets a travelling
  * hairline under the word rather than a spinner beside it.
  */
-export function StatusPill({ status, children }: { status: string; children?: React.ReactNode }) {
+export function StatusText({ status, children }: { status: string; children?: React.ReactNode }) {
   const active = status === 'processing' || status === 'queued';
   return (
     <span className={styles.status} data-status={status} data-active={active || undefined}>
-      <span className={styles.statusDot} aria-hidden="true" />
       {children ?? STATUS_WORDS[status] ?? status}
     </span>
   );

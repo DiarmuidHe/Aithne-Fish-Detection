@@ -240,7 +240,7 @@ export function IdentificationPanel({
     <p className={styles.assigned}>
       <SpeciesNameplate name={manualSpecies} size="row">
         <span className={styles.assignedWhen}>
-          assigned by hand{manualSpeciesAt ? ` · ${formatDateTime(manualSpeciesAt)}` : ''}
+          assigned by hand{manualSpeciesAt ? `, ${formatDateTime(manualSpeciesAt)}` : ''}
         </span>
       </SpeciesNameplate>
     </p>
@@ -383,8 +383,8 @@ export function IdentificationPanel({
                 </span>
                 <span className={styles.candidateScore}>
                   {formatPercent(candidate.max_score, 0)} best score
-                  {candidate.frames ? ` · ${candidate.frames} frames` : ''}
-                  {candidate.rejected_for_region ? ' · not plausible for this region' : ''}
+                  {candidate.frames ? `, ${candidate.frames} frames` : ''}
+                  {candidate.rejected_for_region ? ', not plausible for this region' : ''}
                 </span>
               </li>
             ))}
@@ -399,7 +399,7 @@ export function IdentificationPanel({
         <p className={styles.note}>
           {Object.entries(diagnostics.frame_reasons)
             .map(([reason, count]) => `${count} × ${reason}`)
-            .join(' · ')}
+            .join(', ')}
         </p>
       ) : null}
     </section>

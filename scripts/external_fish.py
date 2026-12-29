@@ -210,25 +210,20 @@ def _candidate_csv(video: Path, output: Path, detect, *, max_frames: int, stride
     return frames, boxes
 
 
-def infer_fishial(weights: Path, video: Path, output: Path, *, max_frames: int = 60,
-                  stride: int = 1, confidence: float = .25, device: str = "auto") -> dict:
+def load_fishial_detector(weights: Path, confidence: float, device: str):
+    """Load the pinned detector and return its per-frame prediction function."""
     import cv2
     import numpy as np
     import torch
 
-    if output.exists():
-        raise FileExistsError(output)
     if sha256(weights) != FISHIAL_WEIGHTS_SHA256:
         raise ValueError("Fishial weight SHA256 mismatch")
-    if max_frames < 1 or stride < 1 or not 0 <= confidence <= 1:
-        raise ValueError("Invalid frame limit, stride or confidence")
-    chosen = ("cuda:0" if torch.cuda.is_available() else "cpu") if device == "auto" else device
-    model = torch.jit.load(str(weights), map_location=chosen).eval()
+    model = torch.jit.load(str(weights), map_location=device).eval()
 
     def detect(frame):
         canvas, scale, left, top = _letterbox(frame, 640)
         rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
-        tensor = torch.from_numpy(np.ascontiguousarray(rgb.transpose(2, 0, 1))).to(chosen).float()[None] / 255
+        tensor = torch.from_numpy(np.ascontiguousarray(rgb.transpose(2, 0, 1))).to(device).float()[None] / 255
         with torch.inference_mode():
             prediction = model(tensor)
         if isinstance(prediction, (list, tuple)):
@@ -240,6 +235,21 @@ def infer_fishial(weights: Path, video: Path, output: Path, *, max_frames: int =
                  (float(row[2])-left)/scale, (float(row[3])-top)/scale, float(row[4]))
                 for row in _fishial_boxes(prediction, confidence)]
 
+    return detect
+
+
+def infer_fishial(weights: Path, video: Path, output: Path, *, max_frames: int = 60,
+                  stride: int = 1, confidence: float = .25, device: str = "auto") -> dict:
+    import cv2
+    import numpy as np
+    import torch
+
+    if output.exists():
+        raise FileExistsError(output)
+    if max_frames < 1 or stride < 1 or not 0 <= confidence <= 1:
+        raise ValueError("Invalid frame limit, stride or confidence")
+    chosen = ("cuda:0" if torch.cuda.is_available() else "cpu") if device == "auto" else device
+    detect = load_fishial_detector(weights, confidence, chosen)
     frames, boxes = _candidate_csv(video, output, detect, max_frames=max_frames, stride=stride,
                                    prefix="fishial", label="fish")
     report = {"source": FISHIAL_URL, "weights_sha256": sha256(weights), "video": str(video),

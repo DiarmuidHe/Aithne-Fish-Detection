@@ -72,8 +72,10 @@ export function fetchLibraryAnalytics(): Promise<LibraryAnalyticsRow[]> {
   return request<LibraryAnalyticsRow[]>('/analytics/videos');
 }
 
-export function startProcessing(videoId: string) {
-  return request(`/videos/${encodeURIComponent(videoId)}/process`, { method: 'POST' });
+export function startProcessing(videoId: string, modelId?: string) {
+  return request(`/videos/${encodeURIComponent(videoId)}/process${toQuery({ model_id: modelId })}`, {
+    method: 'POST',
+  });
 }
 
 export function annotateVideo(videoId: string): Promise<VideoAnnotation> {
@@ -109,8 +111,8 @@ export function uploadVideo(file: File, cameraId: string, syncToCvat = false): P
   return request<Video>('/videos', { method: 'POST', body });
 }
 
-export function runBatch(action: 'process' | 'annotate', videoIds: string[]) {
-  return postJson<BatchResponse>(`/batch/${action}`, { video_ids: videoIds });
+export function runBatch(action: 'process' | 'annotate', videoIds: string[], modelId?: string) {
+  return postJson<BatchResponse>(`/batch/${action}`, { video_ids: videoIds, model_id: modelId });
 }
 
 export function videoExportUrl(videoId: string, kind: ExportKind): string {

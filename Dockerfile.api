@@ -29,4 +29,9 @@ COPY --from=frontend /build/dist ./frontend/dist
 
 RUN pip install --no-cache-dir ".[annotate]"
 
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# The one container strangers can reach has no reason to be root. A Linux host must
+# let this user write the data directory: chown -R 10001:10001 data
+RUN useradd --uid 10001 --create-home --shell /usr/sbin/nologin aithne
+USER aithne
+
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-server-header"]

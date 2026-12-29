@@ -337,7 +337,7 @@ function recommendations(identification: SpeciesSuggestions | null): Recommendat
     add({
       species: identification.species,
       common_name: null,
-      note: `${formatPercent(identification.confidence ?? 0, 0)} mean score · agreed answer`,
+      note: `${formatPercent(identification.confidence ?? 0, 0)} mean score, agreed answer`,
       footnote: null,
     });
   }
@@ -346,7 +346,7 @@ function recommendations(identification: SpeciesSuggestions | null): Recommendat
       species: candidate.species,
       common_name: candidate.common_name ?? null,
       note: `${formatPercent(candidate.max_score, 0)} best score${
-        candidate.frames ? ` · ${candidate.frames} frames` : ''
+        candidate.frames ? `, ${candidate.frames} frames` : ''
       }`,
       footnote: candidate.rejected_for_region ? 'Not expected at this camera' : null,
     });
@@ -632,7 +632,7 @@ function ChosenSpecies({
             ) : (
               choice.attribution
             )}
-            {choice.licence ? ` · ${choice.licence.toUpperCase()}` : ''}
+            {choice.licence ? `, ${choice.licence.toUpperCase()}` : ''}
           </p>
         ) : null}
         <div className={styles.choiceActions}>

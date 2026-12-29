@@ -1,14 +1,16 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 
-import { AppShell } from '@/components/layout/shell';
 import { RouteError } from '@/components/layout/route-error';
+import { SessionGate } from '@/features/auth/gate';
+import { LoginRoute } from '@/features/auth/login-route';
 
 // Each route is fetched when it is first opened. An operator working through
 // the library should not pay for the live monitoring screen's code.
 export const router = createBrowserRouter([
+  { path: '/login', element: <LoginRoute />, errorElement: <RouteError /> },
   {
     path: '/',
-    element: <AppShell />,
+    element: <SessionGate />,
     errorElement: <RouteError />,
     children: [
       {

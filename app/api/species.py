@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.db.database import get_db
+from app.api.deps import get_user_db
 from app.db.models import FishTrack, LiveFishTrack
 from app.schemas.species import (
     SpeciesGalleryRead,
@@ -51,7 +51,7 @@ def get_species_references(
 def search_species(
     q: str = Query(description="Part of a common or scientific name."),
     limit: int = Query(default=24, ge=1, le=MAX_NAMES_PER_REQUEST),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> list[SpeciesSearchRead]:
     """Species an operator may assign to a fish, best match first.
@@ -172,7 +172,7 @@ def get_species_gallery_image(
     return FileResponse(
         path,
         media_type=species_reference.media_type_for(filename),
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "private, max-age=86400"},
     )
 
 
@@ -194,7 +194,7 @@ def get_species_reference_image(
         media_type=record.media_type or "image/jpeg",
         # A species' portrait is refreshed only by clearing the cache on the server,
         # so a browser holding one for a day costs nothing and saves every page view.
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "private, max-age=86400"},
     )
 
 

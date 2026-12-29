@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.db.database import get_db
+from app.api.deps import get_user_db
 from app.db.models import CvatSync, ProcessingJob, ReviewRegion, ReviewedSpecies, Video
 from app.services.cvat_sync import configured, gateway_for, queue_cvat_video, sync_cvat_video
 from app.services.review_dataset import (
@@ -57,7 +57,7 @@ def _region_json(region: ReviewRegion) -> dict:
 
 
 @router.get("/videos/{video_id}/review")
-def review_queue(video_id: uuid.UUID, db: Session = Depends(get_db),
+def review_queue(video_id: uuid.UUID, db: Session = Depends(get_user_db),
                  settings: Settings = Depends(get_settings)) -> dict:
     video, link = _review_task(video_id, db, settings)
     frame_count = max(1, round((video.duration_seconds or 0) * video.fps))
@@ -79,7 +79,7 @@ def review_queue(video_id: uuid.UUID, db: Session = Depends(get_db),
 
 @router.get("/videos/{video_id}/tracks")
 def cvat_review_tracks(video_id: uuid.UUID, start_frame: int = Query(ge=0),
-                       end_frame: int = Query(ge=0), db: Session = Depends(get_db),
+                       end_frame: int = Query(ge=0), db: Session = Depends(get_user_db),
                        settings: Settings = Depends(get_settings)) -> dict:
     video, link = _review_task(video_id, db, settings)
     if end_frame < start_frame or end_frame >= round((video.duration_seconds or 0) * video.fps):
@@ -97,7 +97,7 @@ def cvat_review_tracks(video_id: uuid.UUID, start_frame: int = Query(ge=0),
 
 @router.put("/videos/{video_id}/tracks/{track_id}/species")
 def assign_cvat_species(video_id: uuid.UUID, track_id: int, payload: SpeciesDecision,
-                        db: Session = Depends(get_db),
+                        db: Session = Depends(get_user_db),
                         settings: Settings = Depends(get_settings)) -> dict:
     _, link = _review_task(video_id, db, settings)
     accepted = {name.lower(): name for name, _ in
@@ -125,7 +125,7 @@ def assign_cvat_species(video_id: uuid.UUID, track_id: int, payload: SpeciesDeci
 
 @router.put("/videos/{video_id}/review-regions")
 def complete_review_region(video_id: uuid.UUID, payload: CompleteRegion,
-                           db: Session = Depends(get_db),
+                           db: Session = Depends(get_user_db),
                            settings: Settings = Depends(get_settings)) -> dict:
     video, link = _review_task(video_id, db, settings)
     if (payload.end_frame < payload.start_frame
@@ -178,7 +178,7 @@ def complete_review_region(video_id: uuid.UUID, payload: CompleteRegion,
 
 @router.delete("/videos/{video_id}/review-regions/{region_id}", status_code=204)
 def undo_review_region(video_id: uuid.UUID, region_id: uuid.UUID,
-                       db: Session = Depends(get_db),
+                       db: Session = Depends(get_user_db),
                        settings: Settings = Depends(get_settings)) -> None:
     _review_task(video_id, db, settings)
     region = db.get(ReviewRegion, region_id)
@@ -195,7 +195,7 @@ def cvat_status(settings: Settings = Depends(get_settings)) -> dict:
 
 
 @router.get("/videos/{video_id}")
-def video_cvat_status(video_id: uuid.UUID, db: Session = Depends(get_db),
+def video_cvat_status(video_id: uuid.UUID, db: Session = Depends(get_user_db),
                       settings: Settings = Depends(get_settings)) -> dict:
     if not settings.cvat_dev_mode:
         raise HTTPException(404, "CVAT development mode is disabled")
@@ -211,7 +211,7 @@ def video_cvat_status(video_id: uuid.UUID, db: Session = Depends(get_db),
 
 @router.post("/videos/{video_id}/sync", status_code=202)
 def retry_cvat_sync(video_id: uuid.UUID, background: BackgroundTasks,
-                    db: Session = Depends(get_db),
+                    db: Session = Depends(get_user_db),
                     settings: Settings = Depends(get_settings)) -> dict:
     if not configured(settings):
         raise HTTPException(503, "CVAT development mode or credentials are not configured")

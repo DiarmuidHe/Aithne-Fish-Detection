@@ -17,9 +17,9 @@ import styles from './detail.module.css';
  * button printed on every tile.
  */
 
-export function ClipsTab({ videoId }: { videoId: string }) {
+export function ClipsTab({ videoId, jobId }: { videoId: string; jobId?: string }) {
   const clips = useQuery({
-    queryKey: ['fish-clips', videoId],
+    queryKey: ['fish-clips', videoId, jobId],
     queryFn: () => fetchFishClips(videoId),
     // A requested identification lands in a background task, so keep looking
     // while any fish on this board is waiting on one.
@@ -103,7 +103,7 @@ export function ClipsTab({ videoId }: { videoId: string }) {
                 />
               )
             }
-            meta={`${formatSeconds(clip.start_seconds)}–${formatSeconds(clip.end_seconds)} · ${clip.duration_seconds.toFixed(1)} s · ${clip.detection_count} observations · ${formatPercent(clip.max_confidence)}`}
+            meta={`${formatSeconds(clip.start_seconds)}–${formatSeconds(clip.end_seconds)}, ${clip.duration_seconds.toFixed(1)} s, ${clip.detection_count} observations, ${formatPercent(clip.max_confidence)}`}
             actions={
               <>
                 <IdentifyFishButton

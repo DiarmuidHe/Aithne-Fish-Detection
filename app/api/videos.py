@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings, get_settings
-from app.db.database import get_db
+from app.api.deps import AuthContext, get_user_db, require_user
 from app.db.models import FishTrack, LiveMonitorSession, Video, VideoProcessingStatus
 from app.api.live import session_data
 from app.api.tracks import clip_response
@@ -54,7 +54,10 @@ from app.services.track_clip import (
     generate_track_clips,
 )
 from app.services.track_thumbnail import generate_video_thumbnails
-from app.services.video_service import enqueue_video_processing, register_uploaded_video
+from app.services.detection_models import DetectionModel, detection_models
+from app.services.video_service import (
+    ProcessingModelConflict, enqueue_video_processing, register_uploaded_video,
+)
 from app.services.video_annotator import (
     AnnotatedVideoResult,
     AnnotatedVideoUnavailableError,
@@ -75,12 +78,14 @@ async def create_video(
     file: UploadFile = File(...),
     camera_id: str | None = Form(None, max_length=128),
     sync_to_cvat: bool = Form(False),
-    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(require_user),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> Video:
     if sync_to_cvat and not cvat_configured(settings):
         raise HTTPException(503, "CVAT development mode or credentials are not configured")
-    video = await register_uploaded_video(db=db, upload=file, settings=settings, camera_id=camera_id)
+    video = await register_uploaded_video(db=db, upload=file, settings=settings,
+                                           owner_id=auth.user_id, camera_id=camera_id)
     if sync_to_cvat:
         queue_cvat_video(db, video.id)
         background.add_task(sync_cvat_video, video.id, settings)
@@ -111,7 +116,7 @@ def list_videos(
     order: SortOrder = Query(SortOrder.DESC),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> list[VideoListRead]:
     """The library list. Still a bare JSON array; the totals ride in headers."""
@@ -154,7 +159,7 @@ def list_videos(
 @router.get("/facets", response_model=VideoFacets)
 def get_video_facets(
     band: float = Query(DEFAULT_BORDERLINE_BAND, ge=0, le=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> VideoFacets:
     """Filter menu contents and their counts, so the client never loads the library to build a menu."""
@@ -198,27 +203,43 @@ def _video_list_row(video: Video, aggregate) -> VideoListRead:
 
 
 @router.get("/{video_id}", response_model=VideoRead)
-def get_video(video_id: uuid.UUID, db: Session = Depends(get_db)) -> Video:
+def get_video(video_id: uuid.UUID, db: Session = Depends(get_user_db)) -> Video:
     return _get_video_or_404(db, video_id)
 
 
 @router.post("/{video_id}/process", response_model=JobRead, status_code=status.HTTP_202_ACCEPTED)
 def create_processing_job(
     video_id: uuid.UUID,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
+    model_id: str | None = Query(None, max_length=64),
 ):
+    model = requested_detection_model(settings, model_id)
     try:
-        return enqueue_video_processing(db=db, video_id=video_id, settings=settings)
+        return enqueue_video_processing(db=db, video_id=video_id, settings=settings, model=model)
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except ProcessingModelConflict as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+def requested_detection_model(settings: Settings, model_id: str | None) -> DetectionModel | None:
+    if model_id is None:
+        return None
+    model = detection_models(settings).get(model_id)
+    if model is None:
+        raise HTTPException(422, "Unknown detection model.")
+    reason = model.unavailable_reason(settings)
+    if reason is not None:
+        raise HTTPException(409, f"{model.label} is unavailable. {reason}")
+    return model
 
 
 @router.post("/{video_id}/annotate", response_model=VideoAnnotationRead)
 def create_annotated_video(
     video_id: uuid.UUID,
     include_species: bool = Query(True),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> VideoAnnotationRead:
     video = db.scalars(select(Video).where(Video.id == video_id).with_for_update()).first()
@@ -243,7 +264,7 @@ def create_annotated_video(
 def get_annotated_video(
     video_id: uuid.UUID,
     download: bool = Query(False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> FileResponse:
     video = _get_video_or_404(db, video_id)
@@ -269,7 +290,7 @@ def create_fish_clips(
     video_id: uuid.UUID,
     accepted_only: bool = Query(True),
     refresh: bool = Query(False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> list[TrackClipRead]:
     """Cut one short cropped clip per fish, reusing clips that already exist."""
@@ -291,7 +312,7 @@ def create_fish_clips(
 def list_fish_clips(
     video_id: uuid.UUID,
     accepted_only: bool = Query(True),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> list[TrackClipRead]:
     """List the clips already on disk; generation stays an explicit action."""
@@ -307,7 +328,7 @@ def list_fish_clips(
 def list_track_thumbnails(
     video_id: uuid.UUID,
     refresh: bool = Query(False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> list[TrackThumbnailRead]:
     """Every fish preview for this video, generating any that are missing.
@@ -324,7 +345,7 @@ def list_track_thumbnails(
 
 
 @router.get("/{video_id}/source-video")
-def get_source_video(video_id: uuid.UUID, db: Session = Depends(get_db),
+def get_source_video(video_id: uuid.UUID, db: Session = Depends(get_user_db),
                      settings: Settings = Depends(get_settings)):
     video = _get_video_or_404(db, video_id)
     path = Path(video.storage_path).resolve()
@@ -335,7 +356,7 @@ def get_source_video(video_id: uuid.UUID, db: Session = Depends(get_db),
 
 
 @router.get("/{video_id}/source-session")
-def get_source_session(video_id: uuid.UUID, db: Session = Depends(get_db),
+def get_source_session(video_id: uuid.UUID, db: Session = Depends(get_user_db),
                        settings: Settings = Depends(get_settings)):
     """The live session a recording came from, so a reviewer can see its context."""
 
@@ -351,7 +372,7 @@ def get_source_session(video_id: uuid.UUID, db: Session = Depends(get_db),
 def get_video_tracks(
     video_id: uuid.UUID,
     accepted_only: bool = Query(True),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
 ) -> list[FishTrack]:
     video = _get_video_or_404(db, video_id)
     tracks = list(
@@ -386,7 +407,7 @@ def get_video_track_summaries(
     band: float = Query(DEFAULT_BORDERLINE_BAND, ge=0, le=1),
     sort: TrackSort = Query(TrackSort.FIRST_FRAME),
     order: SortOrder = Query(SortOrder.ASC),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
 ) -> list[dict]:
     video = _get_video_or_404(db, video_id)
     tracks = list(
@@ -457,7 +478,7 @@ def _sort_track_rows(rows: list[dict], sort: str, order: str) -> list[dict]:
 
 
 @router.get("/{video_id}/summary", response_model=VideoSummary)
-def get_video_summary(video_id: uuid.UUID, db: Session = Depends(get_db)) -> VideoSummary:
+def get_video_summary(video_id: uuid.UUID, db: Session = Depends(get_user_db)) -> VideoSummary:
     video = _get_video_or_404(db, video_id)
     tracks = list(
         db.scalars(select(FishTrack).where(FishTrack.video_id == video_id)).all()

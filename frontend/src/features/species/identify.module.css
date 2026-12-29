@@ -77,9 +77,8 @@
   gap: var(--space-2);
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-left: 2px solid var(--status-completed-edge);
   background: var(--status-completed-bg);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  border-radius: var(--radius-control);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
@@ -207,10 +206,9 @@
 .caution {
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-left: 2px solid var(--status-flagged-edge);
   background: var(--status-flagged-bg);
   color: var(--ink);
   font-size: var(--text-xs);
   line-height: var(--leading-sm);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  border-radius: var(--radius-control);
 }

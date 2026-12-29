@@ -6,6 +6,7 @@ import time
 from collections import defaultdict
 from datetime import timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -80,7 +81,7 @@ def collect(directory: Path, source_key, settings, seconds=120, *,
     deadline = time.monotonic() + seconds
     try:
         with Session(engine, expire_on_commit=False) as db:
-            session = LiveMonitorSession(source_key=source_key, source_url=source.url,
+            session = LiveMonitorSession(owner_id=uuid4(), source_key=source_key, source_url=source.url,
                 species_id_enabled=True, species_id_fish_target=2,
                 species_id_frames_per_fish=settings.fishial_default_frames_per_fish)
             db.add(session)

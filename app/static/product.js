@@ -30,7 +30,7 @@ function syncSelection() {
   all.checked = videos.length > 0 && videos.length === state.videos.length;
   all.indeterminate = videos.length > 0 && videos.length < state.videos.length;
   all.disabled = batchBusy;
-  productElement("batch-process").disabled = batchBusy || !videos.length;
+  productElement("batch-process").disabled = batchBusy || !videos.length || productElement("batch-model").disabled;
   productElement("batch-annotate").disabled = batchBusy || !videos.some(v => v.processing_status === "completed");
   productElement("batch-export").disabled = !videos.length;
   if (!batchBusy) {
@@ -38,7 +38,7 @@ function syncSelection() {
     productElement("batch-progress").max = Math.max(1, videos.length);
     productElement("batch-progress").value = count("completed") + count("failed");
     productElement("batch-status").textContent = videos.length
-      ? `${count("completed")} completed · ${count("failed")} failed · ${count("processing")} processing · ${count("queued")} queued · ${count("uploaded")} uploaded`
+      ? `${count("completed")} completed, ${count("failed")} failed, ${count("processing")} processing, ${count("queued")} queued, ${count("uploaded")} uploaded`
       : "Select videos to begin.";
   }
 }
@@ -50,13 +50,13 @@ async function renderOverview() {
 }
 
 function clipCard(clip) {
-  const species = clip.species ? ` · ${clip.species}` : "";
+  const species = clip.species ? `, ${clip.species}` : "";
   const duration = `${clip.duration_seconds.toFixed(1)} s`;
   return `<figure class="clip-card">
     <video src="/tracks/${encodeURIComponent(clip.track_id)}/clip?v=${encodeURIComponent(clip.generated_at)}" controls loop muted playsinline preload="metadata"></video>
     <figcaption>
       <strong>Fish #${escapeHtml(clip.viame_track_id)}</strong>${escapeHtml(species)}
-      <span class="clip-meta">${escapeHtml(formatSeconds(clip.start_seconds))}–${escapeHtml(formatSeconds(clip.end_seconds))} · ${escapeHtml(duration)} · ${escapeHtml(clip.detection_count)} observations · ${escapeHtml((clip.max_confidence * 100).toFixed(1))}%</span>
+      <span class="clip-meta">${escapeHtml(formatSeconds(clip.start_seconds))}–${escapeHtml(formatSeconds(clip.end_seconds))}, ${escapeHtml(duration)}, ${escapeHtml(clip.detection_count)} observations, ${escapeHtml((clip.max_confidence * 100).toFixed(1))}%</span>
       <a class="text-link" href="/tracks/${encodeURIComponent(clip.track_id)}/clip?download=true" download>Download clip</a>
     </figcaption>
   </figure>`;
@@ -103,7 +103,7 @@ async function renderProductDetail(video) {
   renderBars("timeline-chart", data.time_bins.map(row => ({label: `${row.start.toFixed(timePrecision)}–${row.end.toFixed(timePrecision)} s`, value: row.accepted_detections})));
   renderBars("confidence-chart", data.confidence_distribution.map(row => ({label: `${Math.round(row.start * 100)}–${Math.round(row.end * 100)}%`, value: row.count})));
   renderBars("duration-chart", data.track_duration_distribution.map(row => ({label: `${row.start.toFixed(2)}–${row.end.toFixed(2)} s`, value: row.count})));
-  productElement("analytics-missing").textContent = `${data.unknown_timestamp_detections} observations without timestamps · ${data.unknown_duration_tracks} tracks without duration. Final bin includes its upper boundary.`;
+  productElement("analytics-missing").textContent = `${data.unknown_timestamp_detections} observations without timestamps, ${data.unknown_duration_tracks} tracks without duration. Final bin includes its upper boundary.`;
   await loadClips(video);
   productElement("video-exports").innerHTML = [["summary", "Summary CSV"], ["accepted-tracks", "Accepted tracks CSV"], ["all-tracks", "All tracks CSV"], ["detections", "Observations CSV"]].map(([kind, label]) => `<a class="text-link" href="/videos/${video.id}/exports/${kind}.csv">${label}</a>`).join("");
 }
@@ -115,6 +115,7 @@ productElement("select-all").addEventListener("change", event => {
 });
 
 async function runBatch(action) {
+  const modelId = action === "process" ? productElement("batch-model").value : undefined;
   if (batchBusy) return;
   const videos = state.videos.filter(v => selectedVideos.has(v.id));
   batchBusy = true;
@@ -133,7 +134,7 @@ async function runBatch(action) {
       } else {
         const data = await apiRequest(`/batch/${action}`, {
           method: "POST", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({video_ids: [video.id]}),
+          body: JSON.stringify({video_ids: [video.id], model_id: modelId}),
         });
         const result = data.results[0];
         message = result.ok ? (action === "annotate" ? "Annotation ready" : result.status) : result.error;
@@ -184,7 +185,7 @@ productElement("tracks-body").addEventListener("click", async event => {
     const track = await apiRequest(`/tracks/${button.dataset.trackId}`);
     const video = state.videos.find(v => v.id === track.video_id);
     productElement("inspector-title").textContent = `Track #${track.viame_track_id}`;
-    productElement("inspector-meta").textContent = `${track.review_state} · ${track.detection_count} observations · VIAME max confidence ${(track.max_confidence * 100).toFixed(1)}%`;
+    productElement("inspector-meta").textContent = `${track.review_state}, ${track.detection_count} observations, VIAME max confidence ${(track.max_confidence * 100).toFixed(1)}%`;
     productElement("source-player").src = `/videos/${track.video_id}/source-video`;
     inspectedTrackId = track.id;
     resetTrackClipPlayer();

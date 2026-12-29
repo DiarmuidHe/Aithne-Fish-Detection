@@ -117,7 +117,7 @@ export function SpeciesReferenceViewer({
                   ) : (
                     shown.attribution
                   )}
-                  {shown.licence ? ` · ${shown.licence.toUpperCase()}` : ''}
+                  {shown.licence ? `, ${shown.licence.toUpperCase()}` : ''}
                 </p>
               ) : null}
             </div>

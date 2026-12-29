@@ -8,12 +8,12 @@ from scripts.sam3_autolabel import SAM3_CHECKPOINT, build_predictor
 
 
 class FishDetector:
-    def __init__(self, checkpoint: Path = SAM3_CHECKPOINT):
+    def __init__(self, checkpoint: Path = SAM3_CHECKPOINT, *, device: str = "0", conf: float = 0.25):
         import torch
 
         self.torch = torch
         self.predictor, self.provenance = build_predictor(
-            checkpoint, mode="image", imgsz=1008, fp16=True, conf=0.25
+            checkpoint, mode="image", imgsz=1008, fp16=device != "cpu", conf=conf, device=device
         )
 
     def detect(self, image) -> tuple[list[list[float]], list[float], float]:

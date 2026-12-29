@@ -8,9 +8,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.db.database import get_db
+from app.api.deps import get_user_db
 from app.db.models import JobStatus, ProcessingJob, WorkerHeartbeat
+from app.schemas.job import DetectionModelRead
 from app.schemas.system import SystemStatusRead
+from app.services.detection_models import detection_models
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -20,9 +22,21 @@ GPU_COMPOSE_COMMAND = (
 )
 
 
+@router.get("/detection-models", response_model=list[DetectionModelRead])
+def list_detection_models(settings: Settings = Depends(get_settings)) -> list[DetectionModelRead]:
+    models = []
+    for model in detection_models(settings).values():
+        reason = model.unavailable_reason(settings)
+        models.append(DetectionModelRead(
+            id=model.id, label=model.label, description=model.description,
+            available=reason is None, unavailable_reason=reason,
+        ))
+    return models
+
+
 @router.get("/status", response_model=SystemStatusRead)
 def get_system_status(
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> SystemStatusRead:
     mode = settings.effective_deployment_mode

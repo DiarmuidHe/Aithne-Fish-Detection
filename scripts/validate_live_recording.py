@@ -48,6 +48,7 @@ from app.config import get_settings
 from app.db.database import SessionLocal
 from app.db.models import FishDetection, FishTrack, LiveMonitorSession, Video, utc_now
 from app.main import app
+from app.services.auth import cookie_name, create_user, open_session
 from app.services.live_source import Segment
 from app.services.viame_parser import VIAMEDetection
 from app.workers.live_worker import claim_session, run_session
@@ -124,7 +125,10 @@ def main():
     expected = CHUNKS * FRAMES_PER_CHUNK
     shutdown = threading.Event()
     with SessionLocal() as db:
-        session = LiveMonitorSession(source_url="https://camera.example/", source_key="coral-city")
+        owner = create_user(db, "validation", uuid4().hex)
+        token = open_session(db, settings, owner)
+        session = LiveMonitorSession(owner_id=owner.id, source_url="https://camera.example/",
+                                     source_key="coral-city")
         db.add(session)
         db.commit()
         session_id = session.id
@@ -162,6 +166,7 @@ def main():
     assert int(packets) == expected, f"The recording holds {packets} of {expected} frames"
 
     with TestClient(app) as client:
+        client.cookies.set(cookie_name(settings), token)
         row = next(item for item in client.get("/videos").json() if item["id"] == video_id)
         assert row["is_live_recording"] and row["source_session_id"] == str(session_id)
         assert row["camera_id"] == "coral-city" and row["accepted_track_count"] == tracks

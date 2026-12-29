@@ -102,3 +102,43 @@ def test_checks_dataset_training_and_evaluation_fit_together(tmp_path, monkeypat
     assert result["empty_water_proxy"]["none"]["sam3_label_boxes_per_frame"] == 1.0
     assert result["test_days"] == [DAYS["test"]] and result["speed_1080p"]["windows"] == 2
     assert (root / "student" / "round_eval.json").exists()
+    year = result["by_period"]["year"]["2025"]
+    assert year["agreement"]["all"] == result["agreement"]["all"] and list(year["by_camera"]) == ["SmartBayCam1"]
+    assert result["by_period"]["month"] == {"2025-07": result["agreement"]["all"]}
+
+
+def test_the_previous_rounds_student_runs_on_the_same_test_windows(tmp_path, monkeypatch):
+    root, previous = tmp_path / "round-1", tmp_path / "round-0-train"
+    make_round(root)
+    rc.check(root, root / "selection" / "to_label.csv", sheets=False)
+    sd.round_data(root)
+    weights = previous / "models" / "m" / "train" / "checkpoint_best_total.pth"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"old")
+    recorded = "data/outputs/smartbay-rounds/round-0-train/models/m/train/checkpoint_best_total.pth"
+    (previous / "journal.json").write_text(json.dumps({"decisions": {
+        "student_model": {"trained_on": "round round-0-train",
+                          "checkpoint": {"path": recorded, "sha256": sd.sha256(weights), "bytes": 3}},
+        "student_threshold": {"threshold": .5}}}))
+    test_window = f"SmartBayCam1_{DAYS['test']}_1200_f0100"
+    (root / "student" / "round_eval.json").write_text(json.dumps({
+        "agreement": {"all": {"agreement": 0.0}}, "per_window": {test_window: {"agreement": 0.0}},
+        "by_period": {"year": {"2025": {"agreement": {"all": {"agreement": 0.0}}}}}}))
+    loaded = []
+
+    def fake_detect(model, video, **kwargs):
+        return [{"frame": f, "boxes": [[5, 5, 25, 20]], "ids": [], "scores": [.7]} for f in range(FRAMES)], {"fps": 1}
+
+    monkeypatch.setattr(sd, "load_student", lambda checkpoint: loaded.append(checkpoint) or object())
+    monkeypatch.setattr(sd, "detect_video", fake_detect)
+    result = sd.round_baseline(root, previous)
+    # Found under the previous round's folder, as local-eval finds it; load_student checks its SHA256
+    assert [(c["path"], c["sha256"]) for c in loaded] == [(str(weights), sd.sha256(weights))]
+    assert result["threshold"] == .5 and result["agreement"]["all"]["agreement"] == 1.0
+    assert result["by_period"]["year"]["2025"]["agreement"]["all"]["windows"] == 1
+    against = result["against_this_round"]
+    assert against["windows"] == 1 and against["worse"] == 1 and against["better"] == 0
+    assert against["by_year"] == {"2025": {"this_round": 0.0, "baseline": 1.0}}
+    entries = json.loads((root / "journal.json").read_text())["entries"]
+    assert f"round/baseline/infer/{test_window}" in entries
+    assert (root / "student" / "baseline" / test_window / "frames.jsonl").exists()

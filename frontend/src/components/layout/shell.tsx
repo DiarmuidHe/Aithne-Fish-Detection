@@ -7,6 +7,7 @@ import { fetchSystemStatus } from '@/api/system';
 import { fetchFacets } from '@/api/videos';
 import { Skeleton } from '@/components/base/feedback';
 import { Hint } from '@/components/base/popups';
+import { AccountMenu } from '@/features/auth/account-menu';
 import {
   AithneMark,
   BroadcastIcon,
@@ -138,7 +139,7 @@ export function AppShell() {
   // product this is, which the rail alone cannot do once the window is behind
   // something else.
   React.useEffect(() => {
-    document.title = `${titleFor(location.pathname)} · ${BRAND}`;
+    document.title = `${titleFor(location.pathname)} – ${BRAND}`;
   }, [location.pathname]);
 
   const slots = React.useMemo(
@@ -185,31 +186,21 @@ export function AppShell() {
           ))}
         </div>
 
-        <div className={styles.railFooter}>
-          {system.data ? (
+        {/* Silent while everything works; it only speaks up when nothing can process. */}
+        {system.data && !system.data.ready ? (
+          <div className={styles.railFooter}>
             <Hint content={`${system.data.worker.message}. ${system.data.database.message}.`}>
-              <NavLink to="/settings" className={styles.health} data-ready={system.data.ready || undefined}>
-                <span className={styles.healthDot} aria-hidden="true" />
+              <NavLink to="/settings" className={styles.health}>
                 <span className={styles.healthText}>
                   <span className={styles.healthTitle}>
-                    {system.data.ready ? 'Worker ready' : 'No worker'}
+                    {system.data.database.available ? 'No worker' : 'Database unavailable'}
                   </span>
-                  <span className={styles.healthMeta}>
-                    {system.data.processing_mode === 'gpu' ? 'VIAME GPU' : 'Mock'} ·{' '}
-                    {system.data.queue.queued + system.data.queue.processing} in flight
-                  </span>
+                  <span className={styles.healthMeta}>Processing is paused</span>
                 </span>
               </NavLink>
             </Hint>
-          ) : (
-            <div className={styles.health} aria-hidden="true">
-              <span className={styles.healthDot} />
-              <span className={styles.healthText}>
-                <span className={styles.healthTitle}>Checking…</span>
-              </span>
-            </div>
-          )}
-        </div>
+          </div>
+        ) : null}
       </nav>
 
       <div className={styles.workspace}>
@@ -247,6 +238,7 @@ export function AppShell() {
           <div className={styles.appBarActions}>
             <div className={styles.appBarSlot} ref={setActionsSlot} />
             <ThemeToggle />
+            <AccountMenu />
           </div>
           <RouteProgress />
         </header>

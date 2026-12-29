@@ -2,6 +2,7 @@ import * as React from 'react';
 
 import { Button } from '@/components/base/button';
 import { PopoverPanel } from '@/components/base/popups';
+import { useSession } from '@/features/auth/session';
 import { CloseIcon } from '@/icons';
 
 import { deleteView, loadSavedViews, matchView, saveView, type SavedView } from './saved-views';
@@ -15,7 +16,8 @@ export function SavedViewsBar({
   query: string;
   onApply: (query: string) => void;
 }) {
-  const [views, setViews] = React.useState<SavedView[]>(() => loadSavedViews());
+  const owner = useSession().data?.user?.id ?? '';
+  const [views, setViews] = React.useState<SavedView[]>(() => loadSavedViews(owner));
   const [name, setName] = React.useState('');
   const active = matchView(views, query);
 
@@ -43,13 +45,13 @@ export function SavedViewsBar({
                 aria-label={`Delete the ${view.name} view`}
                 onClick={(event) => {
                   event.stopPropagation();
-                  setViews(deleteView(view.id));
+                  setViews(deleteView(owner, view.id));
                 }}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' && event.key !== ' ') return;
                   event.stopPropagation();
                   event.preventDefault();
-                  setViews(deleteView(view.id));
+                  setViews(deleteView(owner, view.id));
                 }}
               >
                 <CloseIcon width={12} height={12} />
@@ -72,7 +74,7 @@ export function SavedViewsBar({
           onSubmit={(event) => {
             event.preventDefault();
             if (!name.trim()) return;
-            setViews(saveView(name, query));
+            setViews(saveView(owner, name, query));
             setName('');
           }}
         >

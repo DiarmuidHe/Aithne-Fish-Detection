@@ -87,7 +87,7 @@ export function UploadDialog({
 
         {cvat.data?.enabled ? (
           <label style={{ display: 'grid', gap: 'var(--space-1)', fontSize: 'var(--text-sm)' }}>
-            <span style={{ fontWeight: 'var(--weight-medium)' }}>Development · CVAT</span>
+            <span style={{ fontWeight: 'var(--weight-medium)' }}>Development: CVAT</span>
             <span>
               <input type="checkbox" checked={syncToCvat}
                 disabled={!cvat.data.configured}
@@ -96,7 +96,7 @@ export function UploadDialog({
             </span>
             <span className="note">
               {cvat.data.configured
-                ? 'The video uploads to CVAT after this upload. VIAME tracks are added after processing.'
+                ? 'The video uploads to CVAT after this upload. Detection tracks are added after processing.'
                 : 'Set CVAT credentials in the server configuration to enable this.'}
             </span>
           </label>

@@ -28,7 +28,9 @@ import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
+from app.db.database import SessionLocal
 from app.main import app
+from app.services.auth import create_user
 from app.workers.processing_worker import claim_next_job, process_job, record_worker_heartbeat
 
 
@@ -53,7 +55,14 @@ def main():
     # Use the same browser-compatible encoding path as annotation output.
     from app.services.video_annotator import _make_browser_compatible
     _make_browser_compatible(source, 60)
+    # A throwaway account in this run's own database.
+    password = uuid4().hex
+    with SessionLocal() as db:
+        create_user(db, "validation", password)
     with TestClient(app) as client:
+        assert client.get("/videos").status_code == 401
+        assert client.post("/auth/login", json={"username": "validation",
+                                                "password": password}).status_code == 200
         ids = []
         for name in ["River camera - morning.mp4", "River camera - afternoon.mp4"]:
             with source.open("rb") as file:
@@ -86,6 +95,7 @@ def main():
         record_worker_heartbeat("validation", "mock", None)
     print(f"Mock batch processing, annotations, exports, analytics and migrations passed. Data: {validation}", flush=True)
     if args.serve:
+        print(f"Sign in as validation / {password}", flush=True)
         import uvicorn
         import threading
         from app.workers.processing_worker import run_worker_forever

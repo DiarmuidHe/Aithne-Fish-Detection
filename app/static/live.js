@@ -69,8 +69,8 @@
       el("source").replaceChildren(...sources.map((source) => {
         const option = document.createElement("option");
         option.value = source.key;
-        const place = source.location ? ` · ${source.location}` : "";
-        option.textContent = `${source.label}${place}${source.active_session_id ? " · monitoring" : ""}`;
+        const place = source.location ? `, ${source.location}` : "";
+        option.textContent = `${source.label}${place}${source.active_session_id ? ", monitoring" : ""}`;
         return option;
       }));
     }
@@ -128,7 +128,7 @@
   function showStatus() {
     const species = session?.species_id;
     el("species-progress").hidden = !species?.enabled;
-    if (species?.enabled) el("species-progress").textContent = `${species.fish_enrolled}/${species.fish_target} enrolled · ${species.fish_identified} identified · ${species.fish_review_required} need review · ${species.api_calls} calls (${species.calls_saved} saved)`;
+    if (species?.enabled) el("species-progress").textContent = `${species.fish_enrolled}/${species.fish_target} enrolled, ${species.fish_identified} identified, ${species.fish_review_required} need review, ${species.api_calls} calls (${species.calls_saved} saved)`;
     if (!enabled) {
       el("status").textContent = "Live monitoring is disabled. Enable LIVE_MONITOR_ENABLED on the API and live worker.";
     } else if (!available) {
@@ -137,8 +137,8 @@
       el("status").textContent = `Ready to monitor ${sourceLabel()}.`;
     } else {
       const lag = session.lag_seconds == null ? "Waiting for frames" : `${session.lag_seconds.toFixed(1)}s since the latest analyzed frame`;
-      const queued = session.status === "queued" ? " · Waiting for the live worker" : "";
-      el("status").textContent = `${session.status} · ${lag}${queued} · ${session.reconnect_count} reconnects · ${session.dropped_segments} skipped segments`;
+      const queued = session.status === "queued" ? ", Waiting for the live worker" : "";
+      el("status").textContent = `${session.status}, ${lag}${queued}, ${session.reconnect_count} reconnects, ${session.dropped_segments} skipped segments`;
       el("gallery-note").textContent = `Fish histories finish after about ${session.lost_track_seconds} seconds without a detection, or when monitoring stops. Showing the latest 50 histories.`;
       message(session.worker_stale ? "The live worker heartbeat is overdue. Check the live worker service." : session.error_message || "");
       // Fetch a fresh immutable response every poll, avoiding stuck MJPEG sockets after reconnects.
@@ -181,7 +181,7 @@
       return bar;
     }));
     el("chart").setAttribute("aria-label", `Tracks per interval, oldest to newest: ${activity.series.map((p) => p.tracks).join(", ")}`);
-    el("window").textContent = `Last ${activity.window_seconds} seconds of analyzed footage · distinct tracks per interval`;
+    el("window").textContent = `Last ${activity.window_seconds} seconds of analyzed footage, distinct tracks per interval`;
   }
 
   function showGallery(tracks) {
@@ -198,7 +198,7 @@
       const card = document.createElement("article");
       card.className = "clip-card";
       const title = document.createElement("h4");
-      title.textContent = `${track.species || "Fish"} · ${track.id.slice(0, 8)}`;
+      title.textContent = `${track.species || "Fish"}, ${track.id.slice(0, 8)}`;
       card.append(title);
       const speciesBadge = document.createElement("p");
       speciesBadge.className = "live-species-badge chart-note";
@@ -217,7 +217,7 @@
       }
       const detail = document.createElement("p");
       detail.className = "chart-note";
-      detail.textContent = `${track.detection_count} detections · ${(track.max_confidence * 100).toFixed(0)}% confidence · ${track.finalization_reason} · ${new Date(track.last_seen_at).toLocaleTimeString()}`;
+      detail.textContent = `${track.detection_count} detections, ${(track.max_confidence * 100).toFixed(0)}% confidence, ${track.finalization_reason}, ${new Date(track.last_seen_at).toLocaleTimeString()}`;
       card.append(detail);
       if (track.crop_url) {
         const link = document.createElement("a");
@@ -242,12 +242,12 @@
     const title = card.querySelector("h4");
     const badge = card.querySelector(".live-species-badge");
     const state = track.fishial_state;
-    title.textContent = `${state === "identified" ? track.fishial_species : track.species || "Fish"} · ${track.id.slice(0, 8)}`;
-    badge.classList.toggle("count-pill", state === "review_required" || state === "error");
+    title.textContent = `${state === "identified" ? track.fishial_species : track.species || "Fish"}, ${track.id.slice(0, 8)}`;
+    badge.classList.toggle("count-text", state === "review_required" || state === "error");
     badge.title = "";
     badge.hidden = !state || state === "disabled";
     if (state === "identified") {
-      badge.textContent = `(${(track.fishial_species_confidence * 100).toFixed(0)}% · Fishial AI)`;
+      badge.textContent = `(${(track.fishial_species_confidence * 100).toFixed(0)}%, Fishial AI)`;
     } else if (state === "review_required" || state === "error") {
       const audit = track.fishial_votes || {};
       const diagnostics = track.fishial_diagnostics || {};
@@ -261,11 +261,11 @@
         return `${name} (${(candidate.max_score * 100).toFixed(0)}% best Fishial score${rejected})`;
       });
       badge.textContent = names.length
-        ? `Review required · Tentative species: ${names.join("; ")} · ${reason}${scope}`
+        ? `Review required, Tentative species: ${names.join("; ")}, ${reason}${scope}`
         : `Review required: ${reason}${scope}`;
-      badge.title = `${diagnostics.stop_reason || reason} · ${JSON.stringify(diagnostics.frame_reasons || {})} · votes ${JSON.stringify(audit.tally || {})}`;
+      badge.title = `${diagnostics.stop_reason || reason}, ${JSON.stringify(diagnostics.frame_reasons || {})}, votes ${JSON.stringify(audit.tally || {})}`;
       badge.tabIndex = 0;
-      badge.setAttribute("aria-label", `${badge.textContent} · ${badge.title}`);
+      badge.setAttribute("aria-label", `${badge.textContent}, ${badge.title}`);
     } else if (state === "candidate") {
       badge.textContent = "Staged for identification";
     } else {
@@ -277,13 +277,13 @@
     el("species-breakdown").hidden = !session?.species_id?.enabled;
     el("species-list").replaceChildren(...data.species.map((entry) => {
       const item = document.createElement("li");
-      item.textContent = `${entry.species} · ${entry.count} fish · ${(entry.mean_confidence * 100).toFixed(0)}% mean confidence`;
+      item.textContent = `${entry.species}, ${entry.count} fish, ${(entry.mean_confidence * 100).toFixed(0)}% mean confidence`;
       return item;
     }));
-    const declined = data.declined ? `${data.declined} not named by the model · ` : "";
-    el("species-summary").textContent = `${data.review_required} need review · ${declined}`
+    const declined = data.declined ? `${data.declined} not named by the model, ` : "";
+    el("species-summary").textContent = `${data.review_required} need review, ${declined}`
       + `${data.api_calls} Fishial image calls (${data.calls_saved} saved)`
-      + Object.entries(data.review_reasons || {}).map(([reason, count]) => ` · ${count} ${reason}`).join("");
+      + Object.entries(data.review_reasons || {}).map(([reason, count]) => `, ${count} ${reason}`).join("");
   }
 
   async function refresh() {

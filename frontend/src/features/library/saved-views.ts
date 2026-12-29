@@ -1,8 +1,8 @@
 /**
  * Saved views: a name and the query string that produces the screen.
  *
- * Stored per browser, because they are one operator's shortcuts rather than a
- * shared configuration. Storage can be refused entirely, in which case the
+ * Stored per account in this browser, because they are one operator's shortcuts
+ * and their queries name that operator's cameras. Storage can be refused entirely, in which case the
  * built-ins still work and saving quietly does nothing.
  */
 
@@ -38,9 +38,19 @@ export const BUILT_IN_VIEWS: SavedView[] = [
   },
 ];
 
-function read(): SavedView[] {
+const keyFor = (owner: string) => `${STORAGE_KEY}:${owner}`;
+
+function read(owner: string): SavedView[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    // Views saved before there were accounts go to the first one to look for them.
+    const unowned = window.localStorage.getItem(STORAGE_KEY);
+    if (unowned !== null) {
+      if (window.localStorage.getItem(keyFor(owner)) === null) {
+        window.localStorage.setItem(keyFor(owner), unowned);
+      }
+      window.localStorage.removeItem(STORAGE_KEY);
+    }
+    const raw = window.localStorage.getItem(keyFor(owner));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -55,29 +65,29 @@ function read(): SavedView[] {
   }
 }
 
-function write(views: SavedView[]): void {
+function write(owner: string, views: SavedView[]): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(views));
+    window.localStorage.setItem(keyFor(owner), JSON.stringify(views));
   } catch {
     // A browser can refuse storage; the current screen still works.
   }
 }
 
-export function loadSavedViews(): SavedView[] {
-  return [...BUILT_IN_VIEWS, ...read()];
+export function loadSavedViews(owner: string): SavedView[] {
+  return [...BUILT_IN_VIEWS, ...read(owner)];
 }
 
-export function saveView(name: string, query: string): SavedView[] {
+export function saveView(owner: string, name: string, query: string): SavedView[] {
   const trimmed = name.trim();
-  if (!trimmed) return loadSavedViews();
-  const existing = read().filter((view) => view.name !== trimmed);
-  write([...existing, { id: `view:${Date.now()}`, name: trimmed, query }]);
-  return loadSavedViews();
+  if (!trimmed) return loadSavedViews(owner);
+  const existing = read(owner).filter((view) => view.name !== trimmed);
+  write(owner, [...existing, { id: `view:${Date.now()}`, name: trimmed, query }]);
+  return loadSavedViews(owner);
 }
 
-export function deleteView(id: string): SavedView[] {
-  write(read().filter((view) => view.id !== id));
-  return loadSavedViews();
+export function deleteView(owner: string, id: string): SavedView[] {
+  write(owner, read(owner).filter((view) => view.id !== id));
+  return loadSavedViews(owner);
 }
 
 /** Which view, if any, the current query string matches. Order-insensitive. */

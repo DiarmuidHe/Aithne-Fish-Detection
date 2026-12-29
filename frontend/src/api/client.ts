@@ -32,7 +32,17 @@ export function toQuery(params: Record<string, QueryValue | QueryValue[]>): stri
   return query ? `?${query}` : '';
 }
 
+type Listener = () => void;
+const unauthorizedListeners = new Set<Listener>();
+
+/** Called whenever the API says this browser is no longer signed in. */
+export function onUnauthorized(listener: Listener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => unauthorizedListeners.delete(listener);
+}
+
 async function failure(response: Response): Promise<never> {
+  if (response.status === 401) unauthorizedListeners.forEach((listener) => listener());
   let detail: string | undefined;
   try {
     const payload = await response.json();

@@ -9,7 +9,22 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
+ARG DETECTION_MODELS_ENABLED=true
+RUN if [ "$DETECTION_MODELS_ENABLED" = "true" ]; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends python3-venv libgl1 \
+      && rm -rf /var/lib/apt/lists/* \
+      && python3 -m venv /opt/aithne-models \
+      && /opt/aithne-models/bin/pip install --no-cache-dir \
+           --index-url https://download.pytorch.org/whl/cu128 \
+           torch==2.11.0 torchvision==0.26.0; \
+    fi
+
 COPY pyproject.toml README.md LICENSE_NOTES.md alembic.ini ./
+RUN if [ "$DETECTION_MODELS_ENABLED" = "true" ]; then \
+      /opt/aithne-models/bin/pip install --no-cache-dir ".[models]"; \
+    fi
+
 COPY app ./app
 COPY scripts ./scripts
 

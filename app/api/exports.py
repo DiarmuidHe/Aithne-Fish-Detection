@@ -9,7 +9,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.db.database import get_db
+from app.api.deps import get_user_db
 from app.db.models import FishDetection, FishTrack, Video
 from app.services.reporting import provenance, result_job, track_accepted, track_row
 
@@ -82,7 +82,7 @@ def export_response(kind, videos, db):
 
 
 @router.get("/videos/{video_id}/exports/{kind}.csv")
-def export_video(video_id: uuid.UUID, kind: ExportKind, db: Session = Depends(get_db)):
+def export_video(video_id: uuid.UUID, kind: ExportKind, db: Session = Depends(get_user_db)):
     video = db.get(Video, video_id)
     if video is None:
         raise HTTPException(404, "Video not found")
@@ -91,7 +91,7 @@ def export_video(video_id: uuid.UUID, kind: ExportKind, db: Session = Depends(ge
 
 @router.get("/exports/batch.csv")
 def export_batch(kind: ExportKind = "summary", video_ids: list[uuid.UUID] | None = Query(None),
-                 db: Session = Depends(get_db)):
+                 db: Session = Depends(get_user_db)):
     if video_ids is not None and len(video_ids) > 100:
         raise HTTPException(422, "Select at most 100 videos or omit video_ids for all videos")
     query = select(Video).options(selectinload(Video.jobs)).order_by(Video.created_at, Video.id)

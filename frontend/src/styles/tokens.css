@@ -1,21 +1,7 @@
 /*
- * Colour carries meaning here, and each meaning owns one hue.
- *
- *   green    identity, the monitoring environment, success
- *   blue     interaction: what you can click, focus or select
- *   amber    attention: awaiting review, thresholds, warnings
- *   red      failure, and actions that destroy
- *   plum     the comparison series in analysis
- *   neutral  everything else, which is most of the product
- *
- * The greens are the brand ramp — sage #9DB2A3 -> forest #4A6B53 -> deep
- * #1E3A27 — and they stay where the brand is doing work: the rail, the
- * console strip, the footage surrounds, a bar that fills, a finished state.
- * They are no longer the default for an ordinary surface or an ordinary
- * control, because when everything is green nothing is.
- *
- * Components consume the semantic names; only the semantic names read the
- * raw palette. Nothing downstream should ever name a colour.
+ * The "Urban slate" palette: white ground, slate blue frame, slate blue for
+ * interaction and data, greige and cool grey in support. Green, amber and red
+ * indicate status only.
  */
 
 :root {
@@ -23,21 +9,19 @@
 
   /* --- Raw palette. Only the semantic tokens below may read these. -------- */
 
-  /* The brand ramp. */
-  --brand-sage: #9db2a3;
-  --brand-forest: #4a6b53;
-  --brand-deep: #1e3a27;
+  /* The five supplied colours, exactly as given. */
+  --slate-mist: #e9e6e7;
+  --slate-taupe: #5e5653;
+  --slate-grey: #7b7f8a;
+  --slate-greige: #ab978c;
+  --slate-blue: #6b7c98;
 
-  /* Interaction. One blue, three depths, and the tint it selects with. */
-  --palette-action: #2f6690;
-  --palette-action-deep: #27567a;
-  --palette-action-deepest: #1f4560;
-  --palette-action-tint: #e8f0f6;
-  --palette-action-tint-deep: #d8e5f0;
-
-  /* Analysis. The comparison hue, kept muted so it reads as data, not decor. */
-  --palette-plum: #6b4a62;
-  --palette-plum-light: #b29dac;
+  /* Slate blue taken down until it holds 4.5:1 as text and under white text. */
+  --palette-action: #4b5c79;
+  --palette-action-deep: #3f4e68;
+  --palette-action-deepest: #334056;
+  --palette-action-tint: #e0e5ed;
+  --palette-action-tint-deep: #d0d8e4;
 
   /*
    * Attention and failure. Each has a fill value and a text value: the fill is
@@ -51,85 +35,48 @@
   --palette-red-text: #9c4440;
   --palette-red-tint: #f7e9e7;
 
-  /* Success, which is the ramp rather than a fourth green. */
   --palette-green-text: #2f6b42;
   --palette-green-tint: #e4eee6;
+  --palette-green-edge: #4a6b53;
 
-  /* The reference neutral in a chart, and the weathered warm neutral. */
-  --palette-stone: #707a83;
-  --palette-sand: #ab9878;
+  /* The frame: navigation rail, headline strip, and the line over the app bar. */
+  --frame-rail: #56657f;
+  --frame-strip: var(--slate-taupe);
+  --frame-line: var(--slate-blue);
+  --gradient-meter: linear-gradient(to right, var(--palette-action), var(--slate-blue));
 
-  /* --- Brand gradients. Green, and only where length means something. ----- */
-  --brand-gradient: linear-gradient(
-    90deg,
-    var(--brand-sage),
-    var(--brand-forest) 50%,
-    var(--brand-deep)
-  );
-  --brand-gradient-vertical: linear-gradient(
-    160deg,
-    var(--brand-sage),
-    var(--brand-forest) 45%,
-    var(--brand-deep)
-  );
-  /*
-   * The shell carries the ramp in its lower register — the same three steps,
-   * dropped until light ink clears 7:1 on the lightest of them.
-   */
-  --gradient-shell: linear-gradient(168deg, #35533d, #26422f 46%, #16281c);
-  /* The same run laid on its side, for the full-bleed console strip. */
-  --gradient-console: linear-gradient(100deg, #2f4c37 0%, #233d2c 52%, #17291d);
-  /* Bars that fill: the whole ramp, because the length is the message. */
-  --gradient-meter: linear-gradient(
-    90deg,
-    var(--brand-sage),
-    var(--brand-forest) 58%,
-    var(--brand-deep)
-  );
+  --media-overlay: rgb(28 25 24 / 84%);
+  --media-ink: #f3f1f1;
+  --media-well: #1a1817;
 
-  --media-overlay: rgb(13 25 17 / 84%);
-  --media-ink: #f1f4ec;
-  /* Footage sits on near-black with the ramp's hue still in it. */
-  --media-well: #0b140e;
-
-  /* --- Content surfaces. Neutral, with only a trace of the ramp's hue. ---- */
-  --surface: #f5f6f4;
+  /* --- Content surfaces. White, with pale warm greys for controls. -------- */
+  --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-sunken: #f0f2ef;
-  --surface-hover: #eceeea;
-  --surface-active: #e3e6e2;
+  --surface-sunken: #f4f2f3;
+  --surface-hover: #efeded;
+  --surface-active: #e2dfe0;
   /*
    * Section grounds. A page is not one ground with cards on it: bands of
    * slightly different material carry the section rhythm, so a run of panels
    * never has to do that work by multiplying borders.
    */
-  --band: #f0f2ef;
-  --band-strong: #e6e9e5;
+  --band: #ffffff;
+  --band-strong: #f4f2f3;
 
   /* --- Ink. Three tiers, every one of them AA on the surfaces above. ------ */
-  --ink: #202622;
-  --ink-muted: #5a625d;
+  --ink: #2a2625;
+  --ink-muted: #544d4a;
   /* Holds 4.5:1 against --surface-sunken at 12px. */
-  --ink-faint: #68706b;
+  --ink-faint: #635b58;
   --ink-inverse: #ffffff;
 
   /* --- Hairlines do the separating work that shadows used to. ------------- */
-  --hairline: #d7dcd8;
-  --hairline-strong: #bcc3bd;
+  --hairline: #dcd8d9;
+  --hairline-strong: #aca5a4;
 
-  /*
-   * --- The interaction accent. ---------------------------------------------
-   * Blue, and blue is reserved: if it is blue, it is because you can act on
-   * it. Primary buttons, links, the active tab, a selected row, a checked box,
-   * a focus ring. Nothing inert may borrow it, and nothing that is merely
-   * finished or merely running may borrow it either.
-   */
-  /*
-   * The brand mark on a content ground. Blue is reserved for what you can act
-   * on, so the mark takes the forest ramp and never the accent.
-   */
-  --brand-mark: var(--brand-forest);
+  --brand-mark: var(--slate-blue);
 
+  /* Links, controls, selection and focus on content surfaces. */
   --accent: var(--palette-action);
   --accent-hover: var(--palette-action-deep);
   --accent-active: var(--palette-action-deepest);
@@ -137,49 +84,30 @@
   --accent-quiet-hover: var(--palette-action-tint-deep);
   --accent-ink: #ffffff;
   --focus-ring: var(--palette-action);
-  --selection: #d3e2ee;
+  --selection: #c8d2e1;
 
-  /*
-   * --- The forest shell. ---------------------------------------------------
-   * Fixed in both themes: the rail and the console strip are the constant the
-   * operator navigates by, and they stay green. Only the content beside them
-   * changes with theme.
-   */
-  --chrome: #1e3a27;
-  --chrome-raised: #294532;
-  --chrome-hover: #34523d;
-  --chrome-active: #405f48;
-  --chrome-ink: #f1f4ec;
-  --chrome-ink-muted: #c3d0bd;
-  /* Lifted to clear 4.5:1 on the lightest step of --gradient-shell. */
-  --chrome-ink-faint: #b6c6af;
-  --chrome-hairline: #3d5743;
-  --chrome-hairline-strong: #657e69;
-  /* Sage, lifted just enough to carry on the shell's darkest step. */
-  --chrome-accent: #b0c8b2;
-  --chrome-accent-hover: #c6d9c4;
-  --chrome-accent-active: #d6e3d2;
-  --chrome-accent-quiet: #34523d;
-  /*
-   * Interaction inside a dark green region. The page blue is far too dark to
-   * sit on the shell, so the same hue is lifted until it clears 4.5:1 there
-   * and still reads as the blue from the light side of the product.
-   */
-  --chrome-action: #8fb8d8;
-  --chrome-action-hover: #abcbe4;
-  --chrome-action-active: #c4dcef;
-  --chrome-action-quiet: #23415c;
+  /* Dark monitoring and review surfaces in both themes. */
+  --chrome: #2e2a29;
+  --chrome-raised: #3a3533;
+  --chrome-hover: #48413f;
+  --chrome-active: #554d4a;
+  --chrome-ink: var(--media-ink);
+  --chrome-ink-muted: #cfc9c7;
+  --chrome-ink-faint: #b8afab;
+  --chrome-hairline: #4a4442;
+  --chrome-hairline-strong: #7d7470;
+  --chrome-accent: #cfbbb0;
+  --chrome-accent-hover: #dccbc2;
+  --chrome-accent-active: #e8dcd5;
+  --chrome-accent-quiet: #4a403b;
+  --chrome-action: #a9b8d1;
+  --chrome-action-hover: #c0cce0;
+  --chrome-action-active: #d6deeb;
+  --chrome-action-quiet: #3c4557;
+  --chrome-action-ink: #232a36;
   --chrome-status-completed: #a9c4a6;
   --chrome-status-failed: #dda593;
   --chrome-status-flagged: #d2ae88;
-  /*
-   * On a rail that is a gradient, a flat hover would only match at one height.
-   * The rail's own states are sage laid over whatever step is underneath.
-   */
-  --rail-hover: rgb(157 178 163 / 15%);
-  --rail-active: rgb(157 178 163 / 23%);
-  --rail-selected: rgb(157 178 163 / 19%);
-  --rail-hairline: rgb(157 178 163 / 20%);
 
   /*
    * --- Reserved status set. Nothing else may use these. -------------------
@@ -188,10 +116,10 @@
    * list, the exceptions are the warm ones. Status is never the same colour
    * as selection, because they answer different questions.
    */
-  --status-uploaded: #5a625d;
-  --status-uploaded-bg: #eceeea;
-  --status-queued: #5a625d;
-  --status-queued-bg: #eceeea;
+  --status-uploaded: var(--ink-muted);
+  --status-uploaded-bg: var(--surface-hover);
+  --status-queued: var(--status-uploaded);
+  --status-queued-bg: var(--status-uploaded-bg);
   --status-processing: var(--palette-green-text);
   --status-processing-bg: var(--palette-green-tint);
   --status-completed: var(--palette-green-text);
@@ -204,36 +132,28 @@
    * Edge and dot values. A 3px rule or a 6px dot is not text, so it takes the
    * supplied colour at full strength rather than the darkened text value.
    */
-  --status-uploaded-edge: #aab1ac;
-  --status-queued-edge: #aab1ac;
-  --status-processing-edge: var(--brand-forest);
-  --status-completed-edge: var(--brand-forest);
+  --status-uploaded-edge: #a29c9d;
+  --status-queued-edge: var(--status-uploaded-edge);
+  --status-processing-edge: var(--palette-green-edge);
+  --status-completed-edge: var(--palette-green-edge);
   --status-failed-edge: var(--palette-red);
   --status-flagged-edge: var(--palette-amber);
 
   /* --- Sand and stone, the two supporting neutrals. ----------------------- */
-  --sand: var(--palette-sand);
-  --sand-soft: #e9e3d3;
-  --stone: var(--palette-stone);
+  --sand: var(--slate-greige);
+  --sand-soft: #ebe3df;
+  --stone: var(--slate-grey);
 
-  /*
-   * --- Data visualisation. -------------------------------------------------
-   * One hue per meaning, in a fixed order, so the second series is the same
-   * colour on every screen: the subject in brand green, its comparison in the
-   * interaction blue, a third in plum, a threshold in amber, a baseline in
-   * stone. A single-series chart is green and stops there. This is a sequence,
-   * not a rainbow — nothing gets added to it for variety.
-   */
-  --chart-1: var(--brand-forest);
-  --chart-1-hover: #3c5943;
-  --chart-2: var(--palette-action);
-  --chart-3: var(--palette-plum);
+  /* Series order: slate blue, taupe, greige, amber, cool grey. */
+  --chart-1: var(--slate-blue);
+  --chart-1-hover: var(--palette-action);
+  --chart-2: var(--slate-taupe);
+  --chart-3: var(--slate-greige);
   --chart-4: var(--palette-amber);
-  --chart-5: var(--palette-stone);
-  /* Bars that are present but not the point: context behind the subject. */
-  --chart-muted: #c8cec9;
-  --chart-grid: #e1e5e0;
-  --chart-track: #e6e9e4;
+  --chart-5: var(--slate-grey);
+  --chart-muted: #c4bfc1;
+  --chart-grid: #e4e1e2;
+  --chart-track: #e4e1e2;
 
   /* --- Type: a text face and a monospace face, both from the OS. --------- */
   --font-text:
@@ -301,51 +221,51 @@
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
   /* Elevation: portals, and the one edge where the spine meets the content. */
-  --shadow-popup: 0 8px 24px rgb(22 38 25 / 14%), 0 1px 3px rgb(22 38 25 / 10%);
-  --shadow-panel: 0 1px 2px rgb(22 38 25 / 4%);
-  --shadow-spine: 1px 0 0 rgb(22 38 25 / 8%);
+  --shadow-popup: 0 8px 24px rgb(42 38 37 / 14%), 0 1px 3px rgb(42 38 37 / 10%);
+  --shadow-panel: 0 1px 2px rgb(42 38 37 / 4%);
+  --shadow-spine: 1px 0 0 rgb(42 38 37 / 8%);
 }
 
 /*
  * --- Dark content. -----------------------------------------------------------
- * Neutral darks beneath the same green shell, and the same six meanings: every
- * hue is lifted until it clears 4.5:1 on the raised surface, and not further.
+ * The dark palette lifts interaction and chart colours for the darker surfaces.
  */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
 
-    --surface: #181b19;
-    --surface-raised: #212523;
-    --surface-sunken: #131614;
-    --surface-hover: #2a2f2c;
-    --surface-active: #353b37;
-    --band: #151816;
-    --band-strong: #111413;
+    --surface: #211e1e;
+    --surface-raised: #2c2828;
+    --surface-sunken: #1b1919;
+    --surface-hover: #393433;
+    --surface-active: #47413f;
+    --band: #1e1b1b;
+    --band-strong: #191717;
 
-    --ink: #e9ece9;
-    --ink-muted: #a7afa9;
-    --ink-faint: #939b95;
-    --ink-inverse: #131614;
+    --ink: var(--slate-mist);
+    --ink-muted: #c2bbb9;
+    --ink-faint: #aea5a2;
+    --ink-inverse: #1b1919;
 
-    --hairline: #333937;
-    --hairline-strong: #4e5551;
+    --hairline: #433d3c;
+    --hairline-strong: #6e6663;
 
-    --brand-mark: var(--brand-sage);
+    --frame-rail: #434e62;
 
-    --accent: #74a9d0;
-    --accent-hover: #93bfdf;
-    --accent-active: #b1d3ea;
-    --accent-quiet: #1d3347;
-    --accent-quiet-hover: #264260;
-    --accent-ink: #0d1c28;
-    --focus-ring: #74a9d0;
-    --selection: #274058;
+    --frame-strip: #3d3735;
 
-    --status-uploaded: #a7afa9;
-    --status-uploaded-bg: #2a2f2c;
-    --status-queued: #a7afa9;
-    --status-queued-bg: #2a2f2c;
+    --brand-mark: var(--chrome-action);
+    --gradient-meter: linear-gradient(to right, var(--slate-blue), var(--chrome-action));
+
+    --accent: var(--chrome-action);
+    --accent-hover: var(--chrome-action-hover);
+    --accent-active: var(--chrome-action-active);
+    --accent-quiet: #333b4a;
+    --accent-quiet-hover: #3e485a;
+    --accent-ink: var(--chrome-action-ink);
+    --focus-ring: var(--accent);
+    --selection: #465269;
+
     --status-processing: #8fbf9a;
     --status-processing-bg: #1e3326;
     --status-completed: #8fbf9a;
@@ -355,26 +275,24 @@
     --status-flagged: #d9a65f;
     --status-flagged-bg: #352c1c;
 
-    --status-uploaded-edge: #79817b;
-    --status-queued-edge: #79817b;
+    --status-uploaded-edge: #8f8683;
     --status-processing-edge: #8fbf9a;
     --status-completed-edge: #8fbf9a;
     --status-failed-edge: #e09a94;
     --status-flagged-edge: #d9a65f;
 
-    --sand: #b19f7f;
-    --sand-soft: #2e2b20;
-    --stone: #8b97a1;
-    /* The sequence again, each step lifted for a dark ground. */
-    --chart-1: #9db2a3;
-    --chart-1-hover: #b5c7b8;
-    --chart-2: #74a9d0;
-    --chart-3: #b29dac;
+    --sand: var(--slate-greige);
+    --sand-soft: #3a322e;
+    --stone: #9a9da7;
+    --chart-1: #8c9dba;
+    --chart-1-hover: var(--chrome-action);
+    --chart-2: #cfc9c7;
+    --chart-3: var(--slate-greige);
     --chart-4: #d9a65f;
-    --chart-5: #8b97a1;
-    --chart-muted: #414845;
-    --chart-grid: #333937;
-    --chart-track: #2a2f2c;
+    --chart-5: #9a9da7;
+    --chart-muted: #57504e;
+    --chart-grid: var(--hairline);
+    --chart-track: var(--surface-hover);
 
     --shadow-popup: 0 8px 24px rgb(0 0 0 / 48%), 0 1px 3px rgb(0 0 0 / 40%);
     --shadow-panel: 0 1px 2px rgb(0 0 0 / 20%);
@@ -385,37 +303,38 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --surface: #181b19;
-  --surface-raised: #212523;
-  --surface-sunken: #131614;
-  --surface-hover: #2a2f2c;
-  --surface-active: #353b37;
-  --band: #151816;
-  --band-strong: #111413;
+  --surface: #211e1e;
+  --surface-raised: #2c2828;
+  --surface-sunken: #1b1919;
+  --surface-hover: #393433;
+  --surface-active: #47413f;
+  --band: #1e1b1b;
+  --band-strong: #191717;
 
-  --ink: #e9ece9;
-  --ink-muted: #a7afa9;
-  --ink-faint: #939b95;
-  --ink-inverse: #131614;
+  --ink: var(--slate-mist);
+  --ink-muted: #c2bbb9;
+  --ink-faint: #aea5a2;
+  --ink-inverse: #1b1919;
 
-  --hairline: #333937;
-  --hairline-strong: #4e5551;
+  --hairline: #433d3c;
+  --hairline-strong: #6e6663;
 
-  --brand-mark: var(--brand-sage);
+  --frame-rail: #434e62;
 
-  --accent: #74a9d0;
-  --accent-hover: #93bfdf;
-  --accent-active: #b1d3ea;
-  --accent-quiet: #1d3347;
-  --accent-quiet-hover: #264260;
-  --accent-ink: #0d1c28;
-  --focus-ring: #74a9d0;
-  --selection: #274058;
+  --frame-strip: #3d3735;
 
-  --status-uploaded: #a7afa9;
-  --status-uploaded-bg: #2a2f2c;
-  --status-queued: #a7afa9;
-  --status-queued-bg: #2a2f2c;
+  --brand-mark: var(--chrome-action);
+  --gradient-meter: linear-gradient(to right, var(--slate-blue), var(--chrome-action));
+
+  --accent: var(--chrome-action);
+  --accent-hover: var(--chrome-action-hover);
+  --accent-active: var(--chrome-action-active);
+  --accent-quiet: #333b4a;
+  --accent-quiet-hover: #3e485a;
+  --accent-ink: var(--chrome-action-ink);
+  --focus-ring: var(--accent);
+  --selection: #465269;
+
   --status-processing: #8fbf9a;
   --status-processing-bg: #1e3326;
   --status-completed: #8fbf9a;
@@ -425,25 +344,24 @@
   --status-flagged: #d9a65f;
   --status-flagged-bg: #352c1c;
 
-  --status-uploaded-edge: #79817b;
-  --status-queued-edge: #79817b;
+  --status-uploaded-edge: #8f8683;
   --status-processing-edge: #8fbf9a;
   --status-completed-edge: #8fbf9a;
   --status-failed-edge: #e09a94;
   --status-flagged-edge: #d9a65f;
 
-  --sand: #b19f7f;
-  --sand-soft: #2e2b20;
-  --stone: #8b97a1;
-  --chart-1: #9db2a3;
-  --chart-1-hover: #b5c7b8;
-  --chart-2: #74a9d0;
-  --chart-3: #b29dac;
+  --sand: var(--slate-greige);
+  --sand-soft: #3a322e;
+  --stone: #9a9da7;
+  --chart-1: #8c9dba;
+  --chart-1-hover: var(--chrome-action);
+  --chart-2: #cfc9c7;
+  --chart-3: var(--slate-greige);
   --chart-4: #d9a65f;
-  --chart-5: #8b97a1;
-  --chart-muted: #414845;
-  --chart-grid: #333937;
-  --chart-track: #2a2f2c;
+  --chart-5: #9a9da7;
+  --chart-muted: #57504e;
+  --chart-grid: var(--hairline);
+  --chart-track: var(--surface-hover);
 
   --shadow-popup: 0 8px 24px rgb(0 0 0 / 48%), 0 1px 3px rgb(0 0 0 / 40%);
   --shadow-panel: 0 1px 2px rgb(0 0 0 / 20%);

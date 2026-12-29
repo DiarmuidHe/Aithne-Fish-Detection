@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from 'node:url';
 // Every path the FastAPI service owns. The dev server proxies them so the app
 // runs against a real API on :8000 without CORS or a second origin.
 const API_ROUTES = [
+  '/auth',
   '/videos',
   '/jobs',
   '/tracks',
@@ -36,7 +37,8 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    sourcemap: true,
+    // The bundle is public; the source need not be.
+    sourcemap: false,
   },
   test: {
     environment: 'jsdom',

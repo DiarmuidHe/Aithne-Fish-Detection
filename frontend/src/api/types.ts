@@ -25,6 +25,7 @@ export type ReviewStatus = 'n/a' | 'awaiting' | 'in-progress' | 'complete';
 
 export interface ProcessingConfiguration {
   worker_mode: string | null;
+  detector_id: string | null;
   pipeline: string | null;
   confidence_threshold: number | null;
   model_name: string | null;
@@ -492,6 +493,8 @@ export interface LiveSession {
   reconnect_count: number;
   lag_seconds: number | null;
   lost_track_seconds: number;
+  /** The session stops itself after this long; 0 means no limit. */
+  max_session_seconds: number;
   annotated_stream_url: string | null;
   source_key: string;
   source_label: string;

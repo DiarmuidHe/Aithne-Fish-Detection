@@ -25,6 +25,7 @@ import { VideoDetail } from '@/features/video-detail/video-detail';
 import { BulkBar } from './bulk-bar';
 import { FilterBar, FilterChips } from './filter-bar';
 import { PAGE_SIZE, isFiltered, toQueryParams } from './filter-state';
+import { ProcessingDialog } from './processing-dialog';
 import { SavedViewsBar } from './saved-views-bar';
 import { UploadDialog } from './upload-dialog';
 import { LibraryEmptyState, VideoList } from './video-list';
@@ -41,6 +42,7 @@ export function LibraryRoute() {
   const toast = useToast();
   const { filters, dispatch, replace, query } = useFilters();
   const [uploadOpen, setUploadOpen] = React.useState(false);
+  const [processingVideo, setProcessingVideo] = React.useState<VideoListRow>();
   const [railWidth, setRailWidth] = React.useState(() => readRailWidth());
 
   const queryParams = React.useMemo(() => toQueryParams(filters), [filters]);
@@ -70,9 +72,11 @@ export function LibraryRoute() {
   const selection = useSelection(rows.map((row) => row.id));
 
   const process = useMutation({
-    mutationFn: (video: VideoListRow) => startProcessing(video.id),
-    onSuccess: () => {
+    mutationFn: ({ video, modelId }: { video: VideoListRow; modelId: string }) =>
+      startProcessing(video.id, modelId),
+    onSuccess: (_, { video }) => {
       void queryClient.invalidateQueries({ queryKey: ['videos'] });
+      void queryClient.invalidateQueries({ queryKey: ['video', video.id] });
       toast.add({ title: 'Processing job queued', type: 'success' });
     },
     onError: (error) =>
@@ -167,7 +171,7 @@ export function LibraryRoute() {
             currentVideoId={videoId}
             linkFor={(video) => `/library/${video.id}?${params.toString()}`}
             actions={{
-              onProcess: (video) => process.mutate(video),
+              onProcess: setProcessingVideo,
               onAnnotate: (video) => annotate.mutate(video),
               onExport: (video) =>
                 window.location.assign(videoExportUrl(video.id, 'summary')),
@@ -214,6 +218,7 @@ export function LibraryRoute() {
           selection={selection}
           onDone={() => {
             void queryClient.invalidateQueries({ queryKey: ['videos'] });
+            void queryClient.invalidateQueries({ queryKey: ['video'] });
             void queryClient.invalidateQueries({ queryKey: ['facets'] });
           }}
         />
@@ -268,6 +273,17 @@ export function LibraryRoute() {
         onOpenChange={setUploadOpen}
         onUploaded={(id) => navigate(`/library/${id}?${params.toString()}`)}
       />
+      {processingVideo ? (
+        <ProcessingDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setProcessingVideo(undefined);
+          }}
+          onProcess={(modelId) => process.mutate({ video: processingVideo, modelId })}
+          title={`Process ${processingVideo.original_filename}`}
+          replacesTracks={processingVideo.processing_status === 'completed'}
+        />
+      ) : null}
     </div>
   );
 

@@ -17,6 +17,7 @@ const elements = Object.fromEntries(
     "summary-pipeline", "summary-model", "summary-viame", "tracks-section",
     "show-all-tracks", "tracks-body", "tracks-empty", "annotation-section",
     "annotation-player", "download-link", "toast",
+    "process-model", "batch-model",
   ].map((id) => [id, document.getElementById(id)])
 );
 
@@ -29,6 +30,22 @@ async function apiRequest(url, options = {}) {
     throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status})`);
   }
   return payload;
+}
+
+async function loadDetectionModels() {
+  const models = await apiRequest("/system/detection-models");
+  for (const select of [elements["process-model"], elements["batch-model"]]) {
+    const previous = select.value;
+    select.replaceChildren(...models.map((model) => {
+      const option = new Option(model.available ? model.label : `${model.label}, unavailable`, model.id);
+      option.disabled = !model.available;
+      option.title = model.unavailable_reason || model.description;
+      return option;
+    }));
+    select.value = models.find((model) => model.available && model.id === previous)?.id
+      || models.find((model) => model.available)?.id || "";
+    select.disabled = !select.value;
+  }
 }
 
 function escapeHtml(value) {
@@ -69,9 +86,9 @@ function shortPath(value) {
   return parts.at(-1) || value;
 }
 
-function statusPill(status) {
+function statusText(status) {
   const safe = escapeHtml(status || "unknown");
-  return `<span class="status-pill ${safe}">${safe}</span>`;
+  return `<span class="status-text ${safe}">${safe}</span>`;
 }
 
 function showToast(message, isError = false) {
@@ -89,6 +106,8 @@ function renderSystemStatus() {
   elements["mode-badge"].textContent = `${system.processing_mode} mode`;
   elements["compose-command"].textContent = system.compose_command;
   elements["mode-banner"].classList.remove("warning", "error");
+  // Only a problem is worth a banner; a working stack says nothing.
+  elements["mode-banner"].hidden = system.database.available && worker.available;
   if (!system.database.available) {
     elements["mode-banner"].classList.add("error");
     elements["mode-title"].textContent = "Database unavailable";
@@ -101,8 +120,6 @@ function renderSystemStatus() {
     elements["mode-copy"].textContent = `${worker.message}. Start or restart the stack with the command shown here.`;
     return;
   }
-  elements["mode-title"].textContent = `${system.processing_mode === "gpu" ? "Real VIAME GPU" : "Mock processing"} is ready`;
-  elements["mode-copy"].textContent = `${worker.message}. Database is available. ${system.queue.queued} queued, ${system.queue.processing} processing.`;
 }
 
 function renderVideoList() {
@@ -118,9 +135,9 @@ function renderVideoList() {
       <button class="video-item${selected}" type="button" data-video-id="${escapeHtml(video.id)}">
         <span class="video-item-top">
           <span class="video-name" title="${escapeHtml(video.original_filename)}">${escapeHtml(video.original_filename)}</span>
-          ${statusPill(video.processing_status)}
+          ${statusText(video.processing_status)}
         </span>
-        <span class="video-subtitle">${escapeHtml(formatDate(video.created_at))} · ${escapeHtml(formatBytes(video.size_bytes))}</span>
+        <span class="video-subtitle">${escapeHtml(formatDate(video.created_at))}, ${escapeHtml(formatBytes(video.size_bytes))}</span>
       </button></div>`;
   }).join("");
   elements["video-list"].querySelectorAll("[data-video-id]").forEach((button) => {
@@ -150,21 +167,21 @@ function renderDetailShell(video) {
   elements["detail-empty"].hidden = true;
   elements["detail-content"].hidden = false;
   elements["detail-title"].textContent = video.original_filename;
-  elements["detail-meta"].textContent = `${formatDate(video.created_at)} · ${video.camera_id || "No camera ID"} · ${formatBytes(video.size_bytes)}`;
+  elements["detail-meta"].textContent = `${formatDate(video.created_at)}, ${video.camera_id || "No camera ID"}, ${formatBytes(video.size_bytes)}`;
   elements["detail-status"].textContent = video.processing_status;
-  elements["detail-status"].className = `status-pill ${video.processing_status}`;
+  elements["detail-status"].className = `status-text ${video.processing_status}`;
 
   const active = ["queued", "processing"].includes(video.processing_status);
   elements["processing-note"].hidden = !active;
   if (active) {
-    elements["processing-title"].textContent = video.processing_status === "queued" ? "Waiting for a worker" : "VIAME processing is in progress";
+    elements["processing-title"].textContent = video.processing_status === "queued" ? "Waiting for a worker" : `${video.model_name} is processing this video`;
     elements["processing-copy"].textContent = "Status updates automatically. You can leave this page open.";
   }
 
   const error = video.latest_job?.status === "failed" ? video.latest_job.error_message : null;
   elements["job-error"].hidden = !error;
   elements["job-error-copy"].textContent = error || "";
-  elements["process-button"].disabled = active;
+  elements["process-button"].disabled = active || elements["process-model"].disabled;
   elements["process-button"].textContent = active
     ? (video.processing_status === "queued" ? "Queued" : "Processing…")
     : video.processing_status === "failed"
@@ -197,7 +214,7 @@ function renderSummary(summary) {
     </div>`).join("");
   elements["summary-pipeline"].textContent = shortPath(summary.pipeline_name);
   elements["summary-pipeline"].title = summary.pipeline_name;
-  elements["summary-model"].textContent = [summary.model_name, summary.model_version].filter(Boolean).join(" · ") || "Unknown";
+  elements["summary-model"].textContent = [summary.model_name, summary.model_version].filter(Boolean).join(", ") || "Unknown";
   elements["summary-viame"].textContent = summary.viame_version || (state.system?.processing_mode === "mock" ? "mock" : "Not reported");
 }
 
@@ -260,6 +277,7 @@ async function refreshAll() {
     const [system, videos] = await Promise.all([
       apiRequest("/system/status"),
       apiRequest("/videos"),
+      loadDetectionModels(),
     ]);
     state.system = system;
     state.videos = videos;
@@ -313,7 +331,8 @@ elements["process-button"].addEventListener("click", async () => {
   if (!video) return;
   elements["process-button"].disabled = true;
   try {
-    await apiRequest(`/videos/${encodeURIComponent(video.id)}/process`, { method: "POST" });
+    const query = new URLSearchParams({model_id: elements["process-model"].value});
+    await apiRequest(`/videos/${encodeURIComponent(video.id)}/process?${query}`, { method: "POST" });
     showToast("Processing job queued");
     await refreshAll();
   } catch (error) {

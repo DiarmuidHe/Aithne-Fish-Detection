@@ -67,7 +67,6 @@ export function MediaTile({
         </span>
         {flag ? (
           <span className={styles.flag}>
-            <span className={styles.flagDot} aria-hidden="true" />
             {flag}
           </span>
         ) : null}

@@ -1,6 +1,5 @@
 /*
- * The chrome: a dark forest rail on the left, a light application bar across
- * the workspace, and route content below it. The rail and bar never scroll.
+ * The navigation rail and application bar frame the scrollable workspace.
  */
 
 .shell {
@@ -17,13 +16,27 @@
   grid-template-columns: var(--rail-width-collapsed) minmax(0, 1fr);
 }
 
-/* --- The forest shell ----------------------------------------------------- */
+/* Light ink over the slate blue rail and the taupe strip, in both themes. */
+.rail,
+.metricRow[data-tone='console'] {
+  --chrome-ink: #ffffff;
+  --chrome-ink-muted: #f1eeee;
+  --chrome-ink-faint: #e9e6e7;
+  --chrome-accent: #e4eaf4;
+  --chrome-status-completed: #cfe8cd;
+  --chrome-status-failed: #ffd9d2;
+  --chrome-status-flagged: #f8dfb5;
+  --focus-ring: var(--chrome-accent);
+  --rail-hover: rgb(0 0 0 / 12%);
+  --rail-selected: rgb(0 0 0 / 24%);
+  --rail-hairline: rgb(255 255 255 / 16%);
+}
 
 .rail {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  background: var(--gradient-shell);
+  background: var(--frame-rail);
   color: var(--chrome-ink);
   box-shadow: var(--shadow-spine);
   overflow: hidden;
@@ -145,10 +158,6 @@
   color: var(--chrome-ink);
 }
 
-/*
- * The active marker grows out of the left edge rather than appearing: 3px of
- * sage, 160 ms, and it is the only motion in the rail.
- */
 .navItem::before {
   content: '';
   position: absolute;
@@ -195,7 +204,7 @@
   color: var(--chrome-accent);
 }
 
-/* --- Rail footer: the one health line ------------------------------------- */
+/* --- Rail footer: shown only when processing cannot run -------------------- */
 
 .railFooter {
   margin-top: auto;
@@ -217,30 +226,6 @@
 
 .health:hover {
   background: var(--rail-hover);
-}
-
-.healthDot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--chrome-status-failed);
-}
-
-.health[data-ready] .healthDot {
-  background: var(--chrome-status-completed);
-  /* A slow breath, so a glance at the rail says the worker is alive. */
-  animation: pulse-dot 2600ms var(--ease-in-out) infinite;
-}
-
-@keyframes pulse-dot {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--chrome-status-completed) 30%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px transparent;
-  }
 }
 
 .healthText {
@@ -321,7 +306,7 @@
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: var(--brand-gradient);
+  background: var(--frame-line);
 }
 
 /*
@@ -716,18 +701,13 @@
   overflow: hidden;
 }
 
-/*
- * The console strip belongs to the chrome family: the same ground as the rail,
- * so the operational header reads as one continuous instrument wrapping the
- * workspace rather than as a dark card dropped onto a light page.
- */
 .metricRow[data-tone='console'] {
   margin-inline: calc(var(--space-5) * -1);
   margin-top: calc(var(--space-5) * -1);
-  background: var(--gradient-console);
+  background: var(--frame-strip);
   color: var(--chrome-ink);
   border: 0;
-  border-bottom: 1px solid var(--chrome-hairline);
+  border-bottom: 1px solid var(--rail-hairline);
   border-radius: 0;
 }
 
@@ -740,13 +720,8 @@
   background: inherit;
 }
 
-/*
- * On the strip the cells are cut out of the ramp rather than painted on it:
- * transparent cells over a sage-tinted ground, so the 1px gaps are the only
- * rules and the run of figures crosses one continuous colour.
- */
 .metricRow[data-tone='console'] .metricCells {
-  background: var(--rail-hairline);
+  background: transparent;
 }
 
 .metricAside {
@@ -763,7 +738,6 @@
 .metricRow[data-tone='console'] .metricAside {
   background: transparent;
   color: var(--chrome-ink-muted);
-  box-shadow: inset 1px 0 0 var(--rail-hairline);
 }
 
 .metric {
@@ -780,6 +754,7 @@
 
 .metricRow[data-tone='console'] .metric {
   background: transparent;
+  box-shadow: 1px 0 0 var(--rail-hairline);
   padding-block: var(--space-4);
 }
 
@@ -789,7 +764,7 @@
 }
 
 /*
- * A figure that links somewhere warms its cell and raises a water-coloured
+ * A figure that links somewhere warms its cell and raises a slate blue
  * rule along the bottom. Nothing moves and nothing lifts.
  */
 .metric[data-interactive] {
@@ -864,16 +839,12 @@
   color: var(--chrome-ink);
 }
 
-/*
- * A figure with work behind it right now. Green because it is running, not
- * blue: the number is a reading, and you cannot press it.
- */
 .metricValue[data-tone='active'] {
   color: var(--status-processing);
 }
 
 .metricRow[data-tone='console'] .metricValue[data-tone='active'] {
-  color: var(--chrome-accent);
+  color: var(--chrome-status-completed);
 }
 
 .metricValue[data-tone='failed'] {
@@ -884,7 +855,6 @@
   color: var(--status-flagged);
 }
 
-/* The status hues have to clear the dark ground, so they run lighter there. */
 .metricRow[data-tone='console'] .metricValue[data-tone='failed'] {
   color: var(--chrome-status-failed);
 }

@@ -23,6 +23,8 @@ from app.db.models import (
 )
 from app.services.fish_counter import accepted_tracks
 from app.services.cvat_sync import sync_cvat_video
+from app.services.detection_models import detection_models
+from app.services.model_runner import ModelRunner
 from app.services.processing_config import settings_for_processing_job
 from app.services.track_clip import remove_video_clips
 from app.services.viame_parser import parse_viame_csv
@@ -87,7 +89,8 @@ def process_job(
             video.processing_status = VideoProcessingStatus.FAILED.value
             db.commit()
             return
-        run_settings = settings_for_processing_job(settings, job.configuration)
+        configuration = job.configuration
+        run_settings = settings_for_processing_job(settings, configuration)
         job.status = JobStatus.PROCESSING.value
         job.started_at = job.started_at or utc_now()
         job.heartbeat_at = utc_now()
@@ -100,9 +103,18 @@ def process_job(
         video_path = Path(video.storage_path)
         fps = video.fps
 
-    runner = runner or build_viame_runner(run_settings)
     logger.info("processing job started job_id=%s video_id=%s", job_id, video_id)
     try:
+        detector_id = configuration.get("detector_id")
+        model = None
+        if detector_id and detector_id not in {"viame-deim", "viame-fusion"}:
+            model = detection_models(settings).get(detector_id)
+            if model is None or model.sha256 != run_settings.model_version:
+                raise ValueError("The selected model version is no longer configured.")
+            if reason := model.unavailable_reason(settings):
+                raise ValueError(f"{model.label} is unavailable. {reason}")
+            runner = runner or ModelRunner(run_settings, model)
+        runner = runner or build_viame_runner(run_settings)
         result = runner.run(
             video_path=video_path,
             job_id=job_id,
@@ -113,7 +125,8 @@ def process_job(
             fps=fps,
             frame_number_offset=run_settings.viame_frame_number_offset,
         )
-        accepted = accepted_tracks(parsed.tracks, run_settings.min_fish_confidence)
+        review_required = model is not None and model.requires_review
+        accepted = [] if review_required else accepted_tracks(parsed.tracks, run_settings.min_fish_confidence)
 
         with session_factory() as db:
             job = _get_job_for_update(db, job_id)
@@ -130,6 +143,7 @@ def process_job(
                 track = FishTrack(
                     video_id=video.id,
                     processing_job_id=job.id,
+                    review_state="needs-review" if review_required else "unreviewed",
                     viame_track_id=parsed_track.viame_track_id,
                     first_frame=parsed_track.first_frame,
                     last_frame=parsed_track.last_frame,
@@ -341,6 +355,7 @@ def _safe_error_message(exc: Exception, settings: Settings) -> str:
         (settings.upload_root, "<upload>"),
         (settings.job_root, "<job>"),
         (settings.output_root, "<output>"),
+        (settings.detection_model_root, "<models>"),
         (settings.viame_root, "<viame>"),
     ):
         path_text = str(path)

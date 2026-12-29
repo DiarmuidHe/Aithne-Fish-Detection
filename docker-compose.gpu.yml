@@ -15,6 +15,8 @@ services:
   api:
     environment:
       DEPLOYMENT_MODE: gpu
+      DETECTION_MODELS_ENABLED: "${DETECTION_MODELS_ENABLED:-true}"
+      DETECTION_MODEL_ROOT: /data/models
       VIAME_MOCK: "false"
       VIAME_TRACKER_PIPELINE: /app/app/viame_pipelines/tracker_fish_no_motion.pipe
       VIAME_DOWNSAMPLE_FPS: "${VIAME_DOWNSAMPLE_FPS:-10}"
@@ -30,9 +32,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.worker.viame
+      args:
+        DETECTION_MODELS_ENABLED: "${DETECTION_MODELS_ENABLED:-true}"
     environment:
       VIAME_MOCK: "false"
       DEPLOYMENT_MODE: gpu
+      DETECTION_MODELS_ENABLED: "${DETECTION_MODELS_ENABLED:-true}"
+      DETECTION_MODEL_ROOT: /data/models
+      DETECTION_MODEL_PYTHON: /opt/aithne-models/bin/python
       VIAME_ROOT: /opt/noaa/viame
       VIAME_SETUP_SCRIPT: /opt/noaa/viame/setup_viame.sh
       VIAME_TRACKER_PIPELINE: /app/app/viame_pipelines/tracker_fish_no_motion.pipe

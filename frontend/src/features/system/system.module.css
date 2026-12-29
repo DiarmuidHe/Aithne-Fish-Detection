@@ -13,12 +13,6 @@
   border: 1px solid var(--hairline);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-panel);
-  /* Health reads off the left edge before the words are read. */
-  border-left: 3px solid var(--status-failed);
-}
-
-.service[data-ok] {
-  border-left-color: var(--status-completed);
 }
 
 .serviceHead {

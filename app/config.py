@@ -114,7 +114,27 @@ DEFAULT_LIVE_SOURCES: list[dict[str, str]] = [
 
 class Settings(BaseSettings):
     app_name: str = "Aithne"
-    environment: str = "development"
+    # A closed set, so a typo such as "prod" stops the app instead of quietly
+    # running it with development's relaxed settings.
+    environment: Literal["development", "test", "production"] = "development"
+
+    # --- Accounts and sessions (see app.services.auth) ---
+    # Signs session tokens. Required in production. Unset elsewhere means a random
+    # key per process, so everyone is signed out when the API restarts.
+    jwt_secret: SecretStr | None = None
+    # Both limits apply: the session ends at whichever comes first.
+    session_max_hours: float = Field(default=12.0, gt=0, le=24 * 30)
+    session_idle_minutes: float = Field(default=120.0, gt=0)
+    # Unset follows the environment: Secure in production, plain on http://localhost.
+    session_cookie_secure: bool | None = None
+    # Failed sign-ins tolerated per window: from one address against one account,
+    # from one address in total, and against one account from anywhere.
+    login_window_seconds: int = Field(default=900, ge=1)
+    login_max_per_account_and_address: int = Field(default=5, ge=1)
+    login_max_per_address: int = Field(default=30, ge=1)
+    login_max_per_account: int = Field(default=100, ge=1)
+    # Hostnames this deployment answers to, comma separated. "*" is refused in production.
+    allowed_hosts: str = "*"
 
     database_url: str = "postgresql+psycopg://fish:fish@localhost:5432/fish_monitor"
     auto_create_tables: bool = False
@@ -125,6 +145,9 @@ class Settings(BaseSettings):
     upload_root: Path = Path("data/uploads")
     job_root: Path = Path("data/jobs")
     output_root: Path = Path("data/outputs")
+    detection_model_root: Path = Path("data/models")
+    detection_models_enabled: bool = False
+    detection_model_python: Path | None = None
     max_upload_bytes: int = 5 * 1024 * 1024 * 1024
     allowed_video_extensions: str = ".mp4,.mov,.avi,.mkv"
 
@@ -259,6 +282,9 @@ class Settings(BaseSettings):
     live_max_retries: int = Field(default=10, ge=0)
     live_read_timeout_seconds: float = Field(default=20.0, gt=0)
     live_detector_timeout_seconds: int = Field(default=60, ge=1)
+    # A session stops itself after this long, reconnecting time included, so a
+    # forgotten camera cannot hold the GPU indefinitely. 0 removes the limit.
+    live_max_session_seconds: float = Field(default=600.0, ge=0)
     live_worker_stale_seconds: float = Field(default=120.0, ge=10)
     live_max_pending_segments: int = Field(default=3, ge=1, le=30)
     # Keep every analyzed chunk so a finished session becomes a reviewable video.
@@ -466,6 +492,20 @@ class Settings(BaseSettings):
         """Look up one camera; unknown or malformed keys resolve to None."""
 
         return self.live_sources().get(key) if key else None
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def cookie_secure(self) -> bool:
+        if self.session_cookie_secure is None:
+            return self.is_production
+        return self.session_cookie_secure
+
+    @property
+    def allowed_host_set(self) -> set[str]:
+        return {host.strip().lower() for host in self.allowed_hosts.split(",") if host.strip()}
 
     @property
     def allowed_video_extension_set(self) -> set[str]:

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.db.database import get_db
+from app.api.deps import get_user_db
 from app.db.models import FishDetection, FishTrack, Video
 from app.services.reporting import basename, track_accepted
 
@@ -22,7 +22,7 @@ def histogram(values, bins, upper):
 
 
 @router.get("/videos")
-def overview(db: Session = Depends(get_db)):
+def overview(db: Session = Depends(get_user_db)):
     videos = db.scalars(select(Video).options(selectinload(Video.jobs), selectinload(Video.tracks))
                         .order_by(Video.created_at, Video.id))
     result = []
@@ -37,7 +37,7 @@ def overview(db: Session = Depends(get_db)):
 
 @router.get("/videos/{video_id}")
 def video_analytics(video_id: uuid.UUID, bins: int = Query(20, ge=1, le=100),
-                    db: Session = Depends(get_db)):
+                    db: Session = Depends(get_user_db)):
     video = db.get(Video, video_id)
     if video is None:
         raise HTTPException(404, "Video not found")

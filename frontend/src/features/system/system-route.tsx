@@ -13,7 +13,7 @@ import {
   Section,
   AppBarSlot,
 } from '@/components/layout/shell';
-import { PanelError, Skeleton, StatusPill } from '@/components/base/feedback';
+import { PanelError, Skeleton, StatusText } from '@/components/base/feedback';
 import { AithneMark, RefreshIcon } from '@/icons';
 import { useConditionalPoll } from '@/hooks/use-poll';
 import { formatClock, formatCount } from '@/lib/format';
@@ -120,12 +120,9 @@ export function SystemRoute() {
               ['Last seen', formatClock(status.worker.last_seen_at)],
             ]}
           />
-          <ServiceRow
-            name="Database"
-            ok={status.database.available}
-            message={status.database.message}
-            facts={[]}
-          />
+          {status.database.available ? null : (
+            <ServiceRow name="Database" ok={false} message={status.database.message} facts={[]} />
+          )}
         </div>
       </Section>
 
@@ -154,7 +151,7 @@ export function SystemRoute() {
       </Section>
 
       {cvat.data?.enabled ? (
-        <Section title="Development · CVAT">
+        <Section title="Development: CVAT">
           <Panel title={cvat.data.configured ? 'CVAT video sync is ready' : 'CVAT needs credentials'}>
             <p className="note">
               New uploads can create CVAT tasks. Start VIAME processing from the video detail;
@@ -199,12 +196,12 @@ function ServiceRow({
   facts: [string, string][];
 }) {
   return (
-    <div className={styles.service} data-ok={ok || undefined}>
+    <div className={styles.service}>
       <div className={styles.serviceHead}>
         <span className={styles.serviceName}>{name}</span>
-        <StatusPill status={ok ? 'completed' : 'failed'}>{ok ? 'Healthy' : 'Down'}</StatusPill>
+        {ok ? null : <StatusText status="failed">Down</StatusText>}
       </div>
-      <p className="note">{message}</p>
+      {ok ? null : <p className="note">{message}</p>}
       {facts.length > 0 ? (
         <dl className={styles.facts}>
           {facts.map(([term, value]) => (

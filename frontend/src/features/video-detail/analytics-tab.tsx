@@ -7,9 +7,9 @@ import { formatCount } from '@/lib/format';
 
 import styles from './detail.module.css';
 
-export function AnalyticsTab({ videoId }: { videoId: string }) {
+export function AnalyticsTab({ videoId, jobId }: { videoId: string; jobId?: string }) {
   const analytics = useQuery({
-    queryKey: ['video-analytics', videoId],
+    queryKey: ['video-analytics', videoId, jobId],
     queryFn: () => fetchVideoAnalytics(videoId),
   });
 
@@ -63,7 +63,7 @@ export function AnalyticsTab({ videoId }: { videoId: string }) {
 
       <ColumnChart
         title="Track duration"
-        note="All tracks · last minus first observation"
+        note="All tracks, last minus first observation"
         valueLabel="tracks"
         columns={data.track_duration_distribution.map((bin) => ({
           label: `${bin.start.toFixed(2)}–${bin.end.toFixed(2)} s`,
@@ -72,8 +72,8 @@ export function AnalyticsTab({ videoId }: { videoId: string }) {
       />
 
       <p className="note">
-        {formatCount(data.unknown_timestamp_detections)} observations without timestamps ·{' '}
-        {formatCount(data.unknown_duration_tracks)} tracks without duration ·{' '}
+        {formatCount(data.unknown_timestamp_detections)} observations without timestamps,{' '}
+        {formatCount(data.unknown_duration_tracks)} tracks without duration,{' '}
         {formatCount(data.accepted_fish_count)} accepted of{' '}
         {formatCount(data.all_track_count)} tracks. The final bin includes its upper boundary.
       </p>

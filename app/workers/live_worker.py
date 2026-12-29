@@ -166,6 +166,8 @@ def run_session(session_id, settings, factory=SessionLocal, shutdown=None,
         capture_settings = settings
         executor = ThreadPoolExecutor(max_workers=1)
         final_status, error = "stopped", None
+        limit = settings.live_max_session_seconds
+        deadline = time.monotonic() + limit if limit else None
         try:
             tracker = LiveTracker(db, session, settings)
             while not shutdown.is_set():
@@ -173,6 +175,12 @@ def run_session(session_id, settings, factory=SessionLocal, shutdown=None,
                 if session.status not in LIVE_OPEN_STATUSES or session.worker_id != owner:
                     return
                 if session.stop_requested or session.status == "stopping":
+                    break
+                if deadline is not None and time.monotonic() >= deadline:
+                    logger.info("Live session %s reached its %gs time limit", session_id, limit)
+                    # Same wind-down as an operator's stop, and shown the same way.
+                    session.status = "stopping"
+                    db.commit()
                     break
                 if pending is not None:
                     if not pending.done():

@@ -250,7 +250,7 @@ def test_an_instance_given_a_list_labels_that_list():
     assert '${EXTRA[@]+"${EXTRA[@]}"}' in after and '"$shard/.complete"' in after
 
 
-@pytest.mark.parametrize("script", ["run_round2.sh", "run_scan_days.sh", "run_labelling.sh", "relay_shards.sh"])
+@pytest.mark.parametrize("script", ["run_round2.sh", "run_scan_days.sh", "run_labelling.sh", "relay_shards.sh", "push_shard.sh"])
 def test_the_instance_scripts_parse_and_have_unix_line_endings(script):
     import shutil
 
@@ -260,3 +260,47 @@ def test_the_instance_scripts_parse_and_have_unix_line_endings(script):
         pytest.skip("no bash here")
     bash = subprocess.run(["bash", "-n", path.as_posix()], capture_output=True, text=True, check=False)
     assert bash.returncode == 0, bash.stderr
+
+
+def test_a_later_round_merges_the_round_before_with_its_own_name_and_budget(rounds):
+    round1, selection, shards, out = rounds
+    summary = round2.merge(selection, shards, out, round1, round_number=3, training_hours=10)
+    journal = json.loads((out / "journal.json").read_text())
+    assert "round_3_merge" in journal["decisions"] and set(summary["sources"]) == {"round-2", "shard-0", "shard-1"}
+    assert journal["budgets_seconds"]["training"] == 36_000
+    assert (out / "selection" / "labelled_in_round_3.csv").exists()
+
+
+def test_round_paths_default_to_the_round_before():
+    assert round2.previous_round(2) == round2.ROUND1 and round2.instance_path(round2.ROUND1) == round2.INSTANCE_ROUND1
+    assert round2.previous_round(3) == Path("data/outputs/smartbay-rounds/round-2-train")
+    assert round2.instance_path(round2.previous_round(3)) == "data/outputs/smartbay-rounds/round-2-train"
+    assert round2.round_root(3).as_posix() == "data/outputs/smartbay-rounds/round-3"
+
+
+def test_the_previous_bundle_can_carry_the_previous_student_checked_by_sha256(rounds):
+    round1, _, _, _ = rounds
+    weights = round1 / "models" / "m" / "train" / "checkpoint_best_total.pth"
+    weights.parent.mkdir(parents=True)
+    weights.write_bytes(b"weights")
+    recorded = "data/outputs/smartbay-rounds/round-2-train/models/m/train/checkpoint_best_total.pth"
+    journal = json.loads((round1 / "journal.json").read_text())
+    journal["decisions"]["student_model"] = {"checkpoint": {"path": recorded, "bytes": 7,
+                                                            "sha256": round2.sha256_of(weights)}}
+    (round1 / "journal.json").write_text(json.dumps(journal))
+    instance = "data/outputs/smartbay-rounds/round-2-train"
+    files = round2.round1_files(round1, instance, student=True)
+    assert files[recorded] == weights and f"{instance}/journal.json" in files
+    assert f"{instance}/videos/{OLD}/labels/fish/rows.jsonl" in files
+    assert recorded not in round2.round1_files(round1, instance)
+    weights.write_bytes(b"changed")
+    with pytest.raises(SystemExit, match="not the student"):
+        round2.round1_files(round1, instance, student=True)
+
+
+def test_the_round_scripts_take_a_round_number():
+    after = Path("scripts/cloud_labelling/run_round2.sh").read_text(encoding="utf-8")
+    assert 'ROOT="data/outputs/smartbay-rounds/round-$ROUND"' in after and 'round-$((ROUND - 1))-train' in after
+    assert '--round "$ROUND"' in after and "round-baseline" in after
+    relay = Path("scripts/cloud_labelling/relay_shards.sh").read_text(encoding="utf-8")
+    assert 'TARGET="${AITHNE_RELAY_TARGET:-round-$ROUND-shards}"' in relay and "round${ROUND}-label.log" in relay

@@ -11,7 +11,7 @@ import {
   EmptyState,
   PanelError,
   Skeleton,
-  StatusPill,
+  StatusText,
 } from '@/components/base/feedback';
 import { CheckedMenu, PopoverPanel } from '@/components/base/popups';
 import { MultiSelect } from '@/components/base/select';
@@ -66,7 +66,7 @@ const COLUMNS: {
   { key: 'fishial', label: 'Fishial ID', optional: true },
 ];
 
-export function TracksTab({ videoId, fps }: { videoId: string; fps: number | null }) {
+export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: number | null; jobId?: string }) {
   const [params, setParams] = useSearchParams();
   const [hidden, setHidden] = React.useState<string[]>(['last', 'mean']);
 
@@ -116,9 +116,10 @@ export function TracksTab({ videoId, fps }: { videoId: string; fps: number | nul
   );
 
   const tracks = useQuery({
-    queryKey: ['track-summaries', videoId, queryParams],
+    queryKey: ['track-summaries', videoId, jobId, queryParams],
     queryFn: () => fetchTrackSummaries(videoId, queryParams),
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === jobId ? previous : undefined,
     // A requested identification finishes in a background task, so the table has
     // to look again while any of its rows is waiting on one.
     refetchInterval: (query) =>
@@ -129,7 +130,7 @@ export function TracksTab({ videoId, fps }: { videoId: string; fps: number | nul
   // pass, so asking for all of them costs barely more than asking for one. A
   // failure here leaves blank cells and never blocks the table.
   const thumbnails = useQuery({
-    queryKey: ['track-thumbnails', videoId],
+    queryKey: ['track-thumbnails', videoId, jobId],
     queryFn: () => fetchTrackThumbnails(videoId),
     staleTime: Infinity,
     retry: false,
@@ -425,9 +426,9 @@ function TrackRow({
     ),
     result: (
       <span>
-        <StatusPill status={track.accepted ? 'completed' : 'uploaded'}>
+        <StatusText status={track.accepted ? 'completed' : 'uploaded'}>
           {track.accepted ? 'Accepted' : 'Excluded'}
-        </StatusPill>{' '}
+        </StatusText>{' '}
         <span className={styles.trackCategories}>
           {track.review_categories
             .filter((category) => category === 'borderline' || category === 'disputed')

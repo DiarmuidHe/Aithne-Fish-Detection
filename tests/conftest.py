@@ -1,17 +1,22 @@
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.config import Settings, get_settings
 from app.db import models  # noqa: F401
 from app.db.database import Base, get_db
+from app.db.models import LiveMonitorSession, User, Video
 from app.main import app
+from app.services.auth import cookie_name, open_session
+
+TEST_USER_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
 
 
 @pytest.fixture
@@ -47,6 +52,18 @@ def db_session_factory():
     )
     Base.metadata.create_all(bind=engine)
     factory = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    with factory() as db:
+        db.add(User(id=TEST_USER_ID, username="tester"))
+        db.commit()
+
+    # Most tests are not about ownership and add rows directly. Those belong to the
+    # account `client` is signed in as; test_auth.py checks the app sets it itself.
+    @event.listens_for(factory, "before_flush")
+    def default_owner(session, *_):
+        for row in session.new:
+            if isinstance(row, (Video, LiveMonitorSession)) and row.owner_id is None:
+                row.owner_id = TEST_USER_ID
+
     try:
         yield factory
     finally:
@@ -55,7 +72,7 @@ def db_session_factory():
 
 
 @pytest.fixture
-def client(db_session_factory, test_settings: Settings):
+def anonymous(db_session_factory, test_settings: Settings):
     def override_get_db():
         db = db_session_factory()
         try:
@@ -68,3 +85,13 @@ def client(db_session_factory, test_settings: Settings):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(anonymous, db_session_factory, test_settings: Settings):
+    """A client signed in as the test account."""
+
+    with db_session_factory() as db:
+        token = open_session(db, test_settings, db.get(User, TEST_USER_ID))
+    anonymous.cookies.set(cookie_name(test_settings), token)
+    return anonymous

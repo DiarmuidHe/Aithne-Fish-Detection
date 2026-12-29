@@ -8,7 +8,8 @@
 # archive is checked by SHA256 on the PC and again on the base, and kept on the PC in round-2/relay.
 # Safe to rerun: a labeller whose .complete is already on the base is skipped. For a test before
 # labelling starts, AITHNE_RELAY_LOG names another "labelling finished" log on the labellers and
-# AITHNE_RELAY_TARGET another folder on the base.
+# AITHNE_RELAY_TARGET another folder on the base. AITHNE_ROUND=<n> relays round n (default 2): its
+# labellers' round-<n> folders, into round-<n>-shards, keeping the archives in round-<n>/relay.
 set -uo pipefail
 export MSYS_NO_PATHCONV=1
 
@@ -20,12 +21,13 @@ LABELLERS=("$@")
 KEY="${AITHNE_KEY:-$HOME/.ssh/fish-sam3-key.pem}"
 SSH=(ssh -o IdentitiesOnly=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o BatchMode=yes -i "$KEY")
 SCP=(scp -q -o IdentitiesOnly=yes -o ConnectTimeout=20 -o BatchMode=yes -i "$KEY")
-LOCAL="data/outputs/smartbay-rounds/round-2/relay"
+ROUND="${AITHNE_ROUND:-2}"
+LOCAL="data/outputs/smartbay-rounds/round-$ROUND/relay"
 ROUNDS="aithne/data/outputs/smartbay-rounds"  # Under the instance user's home
 POLL="${AITHNE_RELAY_POLL_SECONDS:-120}"
 GIVE_UP_HOURS="${AITHNE_RELAY_HOURS:-6}"
-DONE_LOG="${AITHNE_RELAY_LOG:-aithne/round2-label.log}"  # Under the labeller's home
-TARGET="${AITHNE_RELAY_TARGET:-round-2-shards}"  # Under the base's smartbay-rounds
+DONE_LOG="${AITHNE_RELAY_LOG:-aithne/round${ROUND}-label.log}"  # Under the labeller's home
+TARGET="${AITHNE_RELAY_TARGET:-round-$ROUND-shards}"  # Under the base's smartbay-rounds
 mkdir -p "$LOCAL"
 log() { echo "$(date -u +%FT%TZ) $*"; }
 
@@ -43,7 +45,7 @@ relay() {  # index, IP: succeeds once that labeller's results are on the base
   fi
   log "labeller $i ($ip): labelling ended; packing its results"
   sha=$("${SSH[@]}" "ubuntu@$ip" "cd ~/$ROUNDS && tar czf ~/shard-$i.tgz --exclude='*.mp4' --exclude='*.jpg' \
---exclude='*.png' --exclude='*.part' --exclude='*.tmp' --exclude='*.lock' --exclude='round-2/logs' round-2 \
+--exclude='*.png' --exclude='*.part' --exclude='*.tmp' --exclude='*.lock' --exclude='round-$ROUND/logs' round-$ROUND \
 && sha256sum ~/shard-$i.tgz | cut -d' ' -f1") || { log "labeller $i: packing failed"; return 1; }
   "${SCP[@]}" "ubuntu@$ip:shard-$i.tgz" "$LOCAL/shard-$i.tgz" || { log "labeller $i: download failed"; return 1; }
   local_sha=$(sha256sum "$LOCAL/shard-$i.tgz" | cut -d' ' -f1)

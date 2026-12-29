@@ -316,7 +316,8 @@ def register_live_recording_as_video(
     started = session.started_at or session.created_at
     filename = f"live-{session.source_key}-{started:%Y%m%d-%H%M%S}.mp4"
     video = register_video_from_path(db=db, path=recording.path, original_filename=filename,
-                                     settings=settings, camera_id=session.source_key)
+                                     settings=settings, owner_id=session.owner_id,
+                                     camera_id=session.source_key)
     video.is_live_recording = True
     video.source_session_id = session.id
     video.processing_status = VideoProcessingStatus.COMPLETED.value

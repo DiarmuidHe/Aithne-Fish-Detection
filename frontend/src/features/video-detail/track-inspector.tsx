@@ -61,7 +61,7 @@ export function TrackInspector({
       title={track.data ? `Track #${track.data.viame_track_id}` : 'Track observations'}
       description={
         track.data
-          ? `${track.data.review_state} · ${track.data.detection_count} observations · VIAME max confidence ${formatPercent(track.data.max_confidence)}`
+          ? `${track.data.review_state}, ${track.data.detection_count} observations, VIAME max confidence ${formatPercent(track.data.max_confidence)}`
           : undefined
       }
     >

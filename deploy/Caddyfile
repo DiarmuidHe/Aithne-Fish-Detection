@@ -1,0 +1,29 @@
+{
+	servers {
+		timeouts {
+			# Slow headers are an attack; slow bodies are a large video on a home line.
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+# Caddy obtains and renews the certificate and redirects http to https by itself.
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	header -Server
+
+	# A little over MAX_UPLOAD_BYTES, which the API enforces exactly.
+	request_body {
+		max_size 5500MB
+	}
+
+	# Caddy discards any X-Forwarded-For a visitor sends and writes the real address,
+	# which is what sign-in throttling counts.
+	reverse_proxy api:8000 {
+		# The annotated live view is an endless response and must not be buffered.
+		flush_interval -1
+	}
+
+	log
+}

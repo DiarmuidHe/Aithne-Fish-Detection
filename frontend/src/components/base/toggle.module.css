@@ -63,7 +63,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-4);
 }
 
 .chip {
@@ -71,18 +71,18 @@
   align-items: center;
   gap: var(--space-1);
   height: 24px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--radius-control);
-  background: var(--surface-sunken);
-  color: var(--ink);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
   cursor: pointer;
 }
 
 .chip:hover {
-  background: var(--surface-active);
+  color: var(--accent-hover);
+  text-decoration: underline;
 }
 
 .chipRemove {

@@ -15,12 +15,25 @@
 # Each sets a shutdown guard first (AITHNE_GUARD_MINUTES overrides: 240 for label, 480 for train and,
 # once labelling has ended, for after-label) and re-arms it for 20 minutes when it ends or fails, so
 # a finished or broken run doesn't sit billing.
+# Later rounds (round 3, 2026-11-15): AITHNE_ROUND=<n> runs round n in round-<n>, with the previous
+# round's labels in AITHNE_PREVIOUS (default round-<n-1>-train; round-1 for round 2) and its
+# validation days kept. AITHNE_TRAINING_HOURS sets the merged round's training budget (default 6).
+# After training, when the previous round recorded a student, it is run on the same test windows
+# (student_detector round-baseline); a failure there only logs.
 set -uo pipefail
 
 MODE="${1:-}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-ROOT="data/outputs/smartbay-rounds/round-2"
-ROUND1="data/outputs/smartbay-rounds/round-1"
+ROUND="${AITHNE_ROUND:-2}"
+if [[ ! "$ROUND" =~ ^[0-9]+$ ]] || ((ROUND < 2)); then
+  echo "AITHNE_ROUND must be a round number from 2, not $ROUND" >&2; exit 2
+fi
+ROOT="data/outputs/smartbay-rounds/round-$ROUND"
+if ((ROUND == 2)); then
+  ROUND1="${AITHNE_PREVIOUS:-data/outputs/smartbay-rounds/round-1}"
+else
+  ROUND1="${AITHNE_PREVIOUS:-data/outputs/smartbay-rounds/round-$((ROUND - 1))-train}"
+fi
 MIN_LABELLED_SHARE="0.9"
 PYTHON="${AITHNE_BASE_PYTHON:-/opt/pytorch/bin/python}"
 PACKAGES="${AITHNE_LABELLING_PACKAGES:-$REPO_ROOT/.labelling-python-packages}"
@@ -37,7 +50,7 @@ esac
 
 cd "$REPO_ROOT"
 if [[ ! -d "$PACKAGES/rfdetr" || ! -f "$ROOT/journal.json" ]]; then
-  echo "unpack the round 2 bundle into $REPO_ROOT first (no $ROOT/journal.json)" >&2
+  echo "unpack the round $ROUND bundle into $REPO_ROOT first (no $ROOT/journal.json)" >&2
   exit 1
 fi
 export PYTHONPATH="$PACKAGES${PYTHONPATH:+:$PYTHONPATH}"
@@ -50,7 +63,7 @@ EXTRA=()  # after-label: the other labellers' folders, as --shard arguments
 
 if [[ "$MODE" == "after-label" ]]; then
   if [[ ! -f "$ROUND1/journal.json" ]]; then
-    echo "unpack round 1's labels (round2 round1-bundle) first: no $ROUND1/journal.json" >&2; exit 1
+    echo "unpack the previous round's labels (round2 previous-bundle) first: no $ROUND1/journal.json" >&2; exit 1
   fi
   # Its guard would cut labelling short, so it is set only once labelling has ended (and has
   # re-armed its own 20-minute guard, which this one then replaces)
@@ -94,9 +107,10 @@ step() {  # name, command...
   log "done $name"; tail -n 15 "$ROOT/logs/$name.log"
 }
 if [[ "$MODE" == "after-label" ]]; then
-  TRAIN_ROOT="data/outputs/smartbay-rounds/round-2-train"
-  step merge "$PYTHON" -m scripts.cloud_labelling.round2 merge --selection "$ROOT/selection" --shard "$ROOT" \
-    ${EXTRA[@]+"${EXTRA[@]}"} --out "$TRAIN_ROOT" --round1 "$ROUND1"
+  TRAIN_ROOT="data/outputs/smartbay-rounds/round-$ROUND-train"
+  step merge "$PYTHON" -m scripts.cloud_labelling.round2 merge --round "$ROUND" --selection "$ROOT/selection" \
+    --shard "$ROOT" ${EXTRA[@]+"${EXTRA[@]}"} --out "$TRAIN_ROOT" --previous "$ROUND1" \
+    ${AITHNE_TRAINING_HOURS:+--training-hours "$AITHNE_TRAINING_HOURS"}
   if ! "$PYTHON" - "$TRAIN_ROOT/merge_summary.json" "$ROOT/selection/to_label.csv" "$MIN_LABELLED_SHARE" <<'PY'
 import csv, json, sys
 summary = json.load(open(sys.argv[1]))
@@ -115,4 +129,14 @@ fi
 # Restore needs the network for the public archive; every later stage runs offline
 step restore "$PYTHON" -m scripts.hard_negatives restore --root "$ROOT" --out "$ROOT" --workers 4
 step train-and-eval "$PYTHON" -m scripts.student_detector round --root "$ROOT" --validation-from "$ROUND1/journal.json"
-log "training finished: copy $ROOT back to the PC; student/round_eval.json has by_camera"
+log "training finished: student/round_eval.json has by_camera and by_period"
+if grep -q '"student_model"' "$ROUND1/journal.json"; then
+  log "start baseline (the previous round's student on the same test windows)"
+  if "$PYTHON" -m scripts.student_detector round-baseline --root "$ROOT" --baseline-from "$ROUND1" \
+      > "$ROOT/logs/baseline.log" 2>&1; then
+    log "done baseline: student/baseline_eval.json"; tail -n 15 "$ROOT/logs/baseline.log"
+  else
+    log "baseline FAILED (see $ROOT/logs/baseline.log); the trained student is unaffected"
+  fi
+fi
+log "finished: copy $ROOT back to the PC"

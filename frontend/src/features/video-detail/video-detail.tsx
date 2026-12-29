@@ -15,7 +15,7 @@ import {
   LoadingBar,
   PanelError,
   Skeleton,
-  StatusPill,
+  StatusText,
 } from '@/components/base/feedback';
 import { Confirm, Hint } from '@/components/base/popups';
 import { TabBar, TabPanel } from '@/components/base/tabs';
@@ -23,6 +23,7 @@ import { useToast } from '@/components/base/toast';
 import { CloseIcon } from '@/icons';
 import { useConditionalPoll } from '@/hooks/use-poll';
 import { formatBytes, formatDateTime, formatDuration } from '@/lib/format';
+import { ProcessingDialog } from '@/features/library/processing-dialog';
 
 import { AnalyticsTab } from './analytics-tab';
 import { AnnotatedTab } from './annotated-tab';
@@ -48,6 +49,7 @@ export function VideoDetail({
   const queryClient = useQueryClient();
   const toast = useToast();
   const [confirmAnnotate, setConfirmAnnotate] = React.useState(false);
+  const [chooseModel, setChooseModel] = React.useState(false);
 
   const rawTab = params.get('tab');
   const tab: TabName = TABS.includes(rawTab as TabName) ? (rawTab as TabName) : 'summary';
@@ -80,7 +82,7 @@ export function VideoDetail({
   }, [interval, queryClient, videoId]);
 
   const process = useMutation({
-    mutationFn: () => startProcessing(videoId as string),
+    mutationFn: (modelId: string) => startProcessing(videoId as string, modelId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['video', videoId] });
       void queryClient.invalidateQueries({ queryKey: ['videos'] });
@@ -164,6 +166,7 @@ export function VideoDetail({
   }
 
   const data = video.data;
+  const jobId = data.latest_job?.id;
   const completed = data.processing_status === 'completed';
   const jobError =
     data.latest_job?.status === 'failed' ? data.latest_job.error_message : null;
@@ -175,8 +178,7 @@ export function VideoDetail({
           <Hint content={data.original_filename}>
             <h2 className={styles.title}>{data.original_filename}</h2>
           </Hint>
-          {data.is_live_recording ? <span className={styles.badge}>Live</span> : null}
-          <StatusPill status={data.processing_status} />
+          <StatusText status={data.processing_status} />
           <Button variant="quiet" iconOnly aria-label="Close this video" onClick={onClose}>
             <CloseIcon />
           </Button>
@@ -184,21 +186,13 @@ export function VideoDetail({
 
         <div className={styles.meta}>
           <span>{formatDateTime(data.created_at)}</span>
-          <span className={styles.metaDot} aria-hidden="true" />
           <span>{data.camera_id ?? 'No camera'}</span>
-          <span className={styles.metaDot} aria-hidden="true" />
           <span className={styles.metaValue}>{formatBytes(data.size_bytes)}</span>
           {data.duration_seconds ? (
-            <>
-              <span className={styles.metaDot} aria-hidden="true" />
-              <span className={styles.metaValue}>{formatDuration(data.duration_seconds)}</span>
-            </>
+            <span className={styles.metaValue}>{formatDuration(data.duration_seconds)}</span>
           ) : null}
           {data.fps ? (
-            <>
-              <span className={styles.metaDot} aria-hidden="true" />
-              <span className={styles.metaValue}>{data.fps.toFixed(2)} fps</span>
-            </>
+            <span className={styles.metaValue}>{data.fps.toFixed(2)} fps</span>
           ) : null}
         </div>
 
@@ -218,7 +212,7 @@ export function VideoDetail({
             <p>
               {data.processing_status === 'queued'
                 ? 'Waiting for a worker. This updates automatically; you can leave the page open.'
-                : 'VIAME processing is in progress. This updates automatically.'}
+                : `${data.model_name} is processing this video. This updates automatically.`}
             </p>
             <LoadingBar
               label={
@@ -241,7 +235,7 @@ export function VideoDetail({
             variant="primary"
             size="small"
             disabled={active || process.isPending}
-            onClick={() => process.mutate()}
+            onClick={() => setChooseModel(true)}
           >
             {processLabel(data.processing_status)}
           </Button>
@@ -288,16 +282,16 @@ export function VideoDetail({
           <SummaryTab video={data} />
         </TabPanel>
         <TabPanel value="tracks">
-          {completed ? <TracksTab videoId={videoId} fps={data.fps} /> : null}
+          {completed ? <TracksTab videoId={videoId} fps={data.fps} jobId={jobId} /> : null}
         </TabPanel>
         <TabPanel value="analytics">
-          {completed ? <AnalyticsTab videoId={videoId} /> : null}
+          {completed ? <AnalyticsTab videoId={videoId} jobId={jobId} /> : null}
         </TabPanel>
         <TabPanel value="annotated">
           {completed ? <AnnotatedTab video={data} /> : null}
         </TabPanel>
         <TabPanel value="clips">
-          {completed ? <ClipsTab videoId={videoId} /> : null}
+          {completed ? <ClipsTab videoId={videoId} jobId={jobId} /> : null}
         </TabPanel>
       </TabBar>
 
@@ -311,6 +305,14 @@ export function VideoDetail({
           setConfirmAnnotate(false);
           annotate.mutate();
         }}
+      />
+      <ProcessingDialog
+        key={videoId}
+        open={chooseModel}
+        onOpenChange={setChooseModel}
+        onProcess={(modelId) => process.mutate(modelId)}
+        title={processLabel(data.processing_status)}
+        replacesTracks={completed}
       />
     </div>
   );

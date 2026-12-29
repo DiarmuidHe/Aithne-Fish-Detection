@@ -11,7 +11,7 @@ import styles from './detail.module.css';
 
 export function SummaryTab({ video }: { video: Video }) {
   const summary = useQuery({
-    queryKey: ['summary', video.id],
+    queryKey: ['summary', video.id, video.latest_job?.id],
     queryFn: () => fetchSummary(video.id),
     enabled: video.processing_status === 'completed',
   });
@@ -82,7 +82,11 @@ export function SummaryTab({ video }: { video: Video }) {
         <Provenance term="Processing pipeline" value={basename(data.pipeline_name)} full={data.pipeline_name} />
         <Provenance
           term="Model"
-          value={[data.model_name, data.model_version].filter(Boolean).join(' · ') || 'Unknown'}
+          value={[
+            data.model_name,
+            data.model_version?.match(/^[a-f0-9]{64}$/) ? data.model_version.slice(0, 12) : data.model_version,
+          ].filter(Boolean).join(', ') || 'Unknown'}
+          full={data.model_version ?? undefined}
         />
         <Provenance term="VIAME version" value={data.viame_version ?? 'Not reported'} />
         <Provenance term="Processing mode" value={job?.worker_mode ?? 'Unknown'} />

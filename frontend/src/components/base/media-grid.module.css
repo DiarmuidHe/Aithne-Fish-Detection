@@ -133,10 +133,7 @@
   color: var(--ink-faint);
 }
 
-/*
- * The status word, with a dot in front of it. Small, on the page ground, no
- * tinted pill — the rule on the frame has already done the flagging.
- */
+/* The status word, plain on the page ground. */
 .flag {
   display: inline-flex;
   align-items: center;
@@ -144,22 +141,6 @@
   font-size: var(--text-2xs);
   line-height: var(--leading-2xs);
   color: var(--ink-muted);
-}
-
-.flagDot {
-  width: 5px;
-  height: 5px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--ink-faint);
-}
-
-.tile[data-flag='flagged'] .flagDot {
-  background: var(--status-flagged-edge);
-}
-
-.tile[data-flag='named'] .flagDot {
-  background: var(--status-completed-edge);
 }
 
 .meta {

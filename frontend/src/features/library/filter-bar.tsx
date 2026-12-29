@@ -240,7 +240,7 @@ function FishCountFilter({
       trigger={
         <Button>
           Fish count
-          {set ? ` · ${filters.minFish ?? 0}–${filters.maxFish ?? '∞'}` : ''}
+          {set ? `, ${filters.minFish ?? 0}–${filters.maxFish ?? '∞'}` : ''}
         </Button>
       }
     >

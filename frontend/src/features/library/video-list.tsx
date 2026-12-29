@@ -2,7 +2,7 @@ import { Link } from 'react-router';
 
 import type { VideoListRow } from '@/api/types';
 import { Check } from '@/components/base/controls';
-import { EmptyState, SkeletonRows, StatusPill } from '@/components/base/feedback';
+import { EmptyState, SkeletonRows, StatusText } from '@/components/base/feedback';
 import { ActionMenu, ContextMenu, Hint, popupStyles } from '@/components/base/popups';
 import { Scroller } from '@/components/base/table';
 import { Button } from '@/components/base/button';
@@ -117,24 +117,15 @@ function VideoRow({
             <Hint content={video.original_filename}>
               <span className={styles.rowName}>{video.original_filename}</span>
             </Hint>
-            {video.is_live_recording ? (
-              <Hint content="Recorded while this camera was monitored live">
-                <span className={styles.rowBadge}>Live</span>
-              </Hint>
-            ) : null}
-            <StatusPill status={video.processing_status} />
+            <StatusText status={video.processing_status} />
           </span>
           <span className={styles.rowMeta}>
             <span>{formatDateTime(video.created_at)}</span>
-            <span className={styles.rowDot} aria-hidden="true" />
             <span>{video.camera_id ?? 'No camera'}</span>
-            <span className={styles.rowDot} aria-hidden="true" />
+            {video.is_live_recording ? <span>Recorded from live</span> : null}
             <span className={styles.rowStat}>{formatBytes(video.size_bytes)}</span>
             {video.duration_seconds ? (
-              <>
-                <span className={styles.rowDot} aria-hidden="true" />
-                <span className={styles.rowStat}>{formatDuration(video.duration_seconds)}</span>
-              </>
+              <span className={styles.rowStat}>{formatDuration(video.duration_seconds)}</span>
             ) : null}
           </span>
           {video.processing_status === 'completed' ? (

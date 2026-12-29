@@ -37,7 +37,11 @@ over a labelling round's windows, split by day role, on the instance:
 - ``round-train``: RF-DETR Nano as in ``student-train``, sized to the round's budget.
 - ``round-eval``: the student on every frame of the validation and test windows; the
   threshold is chosen on validation only; agreement with SAM 3's labels on test days, per
-  stratum; student boxes per frame on *none* and *murky* windows; speed from 1080p decode.
+  stratum, camera and period (year and month); student boxes per frame on *none* and *murky*
+  windows; speed from 1080p decode.
+- ``round-baseline`` (``--baseline-from`` the previous round's folder): the previous round's
+  student, at its own threshold, on the same test windows, so a round's gain (or a loss on
+  earlier months) shows window for window.
 
 ``local-eval`` runs a trained student (``--root``: a round, or the smoke test's folder) on
 videos SAM 3 labelled on the PC and scores it the way ``round-eval`` does; ``--render``
@@ -760,19 +764,22 @@ def pool(summaries: list[dict]) -> dict:
             "share_of_sam3_matched": round(matched / max(1, right), 4)}
 
 
-def round_eval(root: Path = ROUND_ROOT, labels_root: Path | None = None) -> dict:
-    """Part 7: the student on every frame of the validation and test windows. The threshold
-    is chosen on validation windows only, before any test-day agreement is computed.
-    ``labels_root`` is the round holding SAM 3's labels when the student's own folder doesn't."""
-    journal = Journal(root)
-    model = journal.data["decisions"].get("student_model")
-    if not model or not model["trained_on"].startswith("round"):
-        raise SystemExit("No round-trained student recorded (run round-train first)")
-    data = read(root / "student" / "round_dataset.json")
+def split_key_date(day: str) -> str:
+    """A day key's date: 2025-10-10 from 2025-10-10 or 2025-10-10@SmartBayCam2."""
+    return day.split("@", 1)[0]
+
+
+def year_of(day: str) -> str:
+    return split_key_date(day)[:4]
+
+
+def make_infer(journal: Journal, model: dict, folder: Path, prefix: str):
+    """A function running ``model`` on a window's every frame, once: its frames go to
+    ``<folder>/<window>/frames.jsonl`` under the journal step ``<prefix>/<window>``."""
     loaded = {}
 
     def infer(window: dict) -> list[dict]:
-        target = root / "student" / model.get("name", NAME) / window["window_id"] / "frames.jsonl"
+        target = folder / window["window_id"] / "frames.jsonl"
 
         def step(heartbeat):
             if "model" not in loaded:
@@ -783,19 +790,78 @@ def round_eval(root: Path = ROUND_ROOT, labels_root: Path | None = None) -> dict
             write_rows(frames, target)
             return {"speed": speed, "frames": len(frames), "frames_file": file_id(target)}
 
-        result = journal.run(f"round/student/infer/{window['window_id']}", "gpu",
+        result = journal.run(f"{prefix}/{window['window_id']}", "gpu",
                              {"video": window["video_sha256"], "model": model["checkpoint"]["sha256"]},
                              {"floor": FLOOR, "resolution": RESOLUTION}, step)
         window["speed"] = result["speed"]
         return read_rows(target)
 
+    return infer
+
+
+def window_agreement(window: dict, frames: list[dict], threshold: float, labels: list[dict]) -> dict:
+    analysed = range(window["frames"])
+    result, _ = agreement(raw_rows(frames, window["fps"], threshold), labels, analysed, analysed)
+    return result
+
+
+def score_test(test: list[dict], frames: dict[str, list[dict]], threshold: float, labels_of) -> tuple[dict, dict]:
+    """Each test window's agreement at ``threshold``, and their summary: pooled, per stratum,
+    per camera and per period (each year with its cameras, and each month), with the student
+    boxes per frame on *none* and *murky* windows."""
+    per_window = {w["window_id"]: window_agreement(w, frames[w["window_id"]], threshold, labels_of(w)) for w in test}
+
+    def water(chosen: list[dict]) -> dict:
+        boxes = [len(raw_rows([f], w["fps"], threshold)) for w in chosen for f in frames[w["window_id"]]]
+        label_boxes = sum(len(labels_of(w)) for w in chosen)
+        return {"windows": len(chosen), "frames": len(boxes),
+                "student_boxes_per_frame": round(sum(boxes) / max(1, len(boxes)), 4),
+                "frames_with_a_student_box": round(sum(b > 0 for b in boxes) / max(1, len(boxes)), 4),
+                "sam3_label_boxes_per_frame": round(label_boxes / max(1, len(boxes)), 4)}
+
+    def agree(chosen: list[dict]) -> dict:
+        return {"all": pool([per_window[w["window_id"]] for w in chosen]),
+                **{s: pool([per_window[w["window_id"]] for w in chosen if w["evidence"] == s]) for s in STRATA}}
+
+    def proxy(chosen: list[dict]) -> dict:
+        return {s: water([w for w in chosen if w["evidence"] == s]) for s in ("none", "murky")}
+
+    def where(**match) -> list[dict]:
+        keys = {"camera": lambda w: camera_of(w["window_id"]), "year": lambda w: year_of(w["day"]),
+                "month": lambda w: split_key_date(w["day"])[:7]}
+        return [w for w in test if all(keys[k](w) == v for k, v in match.items())]
+
+    cameras = sorted({camera_of(w["window_id"]) for w in test})
+    years = sorted({year_of(w["day"]) for w in test})
+    months = sorted({split_key_date(w["day"])[:7] for w in test})
+    summary = {
+        "agreement": agree(test), "empty_water_proxy": proxy(test),
+        "by_camera": {c: {"agreement": agree(where(camera=c)), "empty_water_proxy": proxy(where(camera=c))}
+                      for c in cameras},
+        "by_period": {
+            "year": {y: {"agreement": agree(where(year=y)), "empty_water_proxy": proxy(where(year=y)),
+                         "by_camera": {c: pool([per_window[w["window_id"]] for w in where(year=y, camera=c)])
+                                       for c in cameras if where(year=y, camera=c)}} for y in years},
+            "month": {m: pool([per_window[w["window_id"]] for w in where(month=m)]) for m in months}}}
+    return per_window, summary
+
+
+def round_eval(root: Path = ROUND_ROOT, labels_root: Path | None = None) -> dict:
+    """Part 7: the student on every frame of the validation and test windows. The threshold
+    is chosen on validation windows only, before any test-day agreement is computed.
+    ``labels_root`` is the round holding SAM 3's labels when the student's own folder doesn't."""
+    journal = Journal(root)
+    model = journal.data["decisions"].get("student_model")
+    if not model or not model["trained_on"].startswith("round"):
+        raise SystemExit("No round-trained student recorded (run round-train first)")
+    data = read(root / "student" / "round_dataset.json")
+    infer = make_infer(journal, model, root / "student" / model.get("name", NAME), "round/student/infer")
+
     def labels_of(window: dict) -> list[dict]:
         return read_rows((labels_root or root) / "videos" / window["window_id"] / "labels" / LABELS / "rows.jsonl")
 
     def summary(window: dict, frames: list[dict], threshold: float) -> dict:
-        analysed = range(window["frames"])
-        result, _ = agreement(raw_rows(frames, window["fps"], threshold), labels_of(window), analysed, analysed)
-        return result
+        return window_agreement(window, frames, threshold, labels_of(window))
 
     validation = [w for w in data["windows"] if w["split"] == "validation"]
     test = [w for w in data["windows"] if w["split"] == "test"]
@@ -810,32 +876,12 @@ def round_eval(root: Path = ROUND_ROOT, labels_root: Path | None = None) -> dict
             "rule": "max matched share of student and SAM 3 label boxes (IoU >= 0.5) over the validation windows; "
                     "ties to the higher threshold"})
     threshold = journal.data["decisions"]["student_threshold"]["threshold"]
-    per_window = {w["window_id"]: summary(w, frames[w["window_id"]], threshold) for w in test}
-
-    def water(chosen: list[dict]) -> dict:
-        boxes = [len(raw_rows([f], w["fps"], threshold)) for w in chosen for f in frames[w["window_id"]]]
-        label_boxes = sum(len(labels_of(w)) for w in chosen)
-        return {"windows": len(chosen), "frames": len(boxes),
-                "student_boxes_per_frame": round(sum(boxes) / max(1, len(boxes)), 4),
-                "frames_with_a_student_box": round(sum(b > 0 for b in boxes) / max(1, len(boxes)), 4),
-                "sam3_label_boxes_per_frame": round(label_boxes / max(1, len(boxes)), 4)}
-
-    empty_water = {stratum: water([w for w in test if w["evidence"] == stratum]) for stratum in ("none", "murky")}
-    cameras = sorted({camera_of(w["window_id"]) for w in test})
-    by_camera = {camera: {
-        "agreement": {"all": pool([per_window[w["window_id"]] for w in test if camera_of(w["window_id"]) == camera]),
-                      **{s: pool([per_window[w["window_id"]] for w in test
-                                  if camera_of(w["window_id"]) == camera and w["evidence"] == s]) for s in STRATA}},
-        "empty_water_proxy": {s: water([w for w in test if camera_of(w["window_id"]) == camera and w["evidence"] == s])
-                              for s in ("none", "murky")}} for camera in cameras}
+    per_window, scored = score_test(test, frames, threshold, labels_of)
     speeds = [w["speed"] for w in validation + test]
     result = {
         "note": "Agreement with SAM 3's unreviewed labels on test days only, never precision, recall or accuracy. "
                 "Test days were never trained on; the threshold came from validation days.",
-        "threshold": threshold, "test_days": sorted({w["day"] for w in test}),
-        "agreement": {"all": pool(list(per_window.values())),
-                      **{s: pool([per_window[w["window_id"]] for w in test if w["evidence"] == s]) for s in STRATA}},
-        "empty_water_proxy": empty_water, "by_camera": by_camera,
+        "threshold": threshold, "test_days": sorted({w["day"] for w in test}), **scored,
         "speed_1080p": {"windows": len(speeds), "gpu": speeds[0]["gpu"] if speeds else None,
                         "total_ms_p50_median": percentiles([s["total_ms"]["p50"] for s in speeds])["p50"],
                         "total_ms_p95_max": max((s["total_ms"]["p95"] for s in speeds), default=None),
@@ -845,6 +891,54 @@ def round_eval(root: Path = ROUND_ROOT, labels_root: Path | None = None) -> dict
                        for k, v in per_window.items()},
         "licences": [RFDETR_LICENCE, SAM3_LICENCE]}
     save(root / "student" / "round_eval.json", result)
+    return result
+
+
+BASELINE_MARGIN = .01  # A window counts as better or worse only when its agreement moved by more
+
+
+def round_baseline(root: Path, baseline_from: Path) -> dict:
+    """The previous round's student (in ``baseline_from``), at the threshold it chose, on this
+    round's test windows: what this round's training changed, window for window and per period
+    (round 3, 2026-11-15). Its frames go to ``student/baseline/``; its checkpoint must match the
+    SHA256 its round recorded. Agreement with SAM 3's unreviewed labels only."""
+    journal = Journal(root)
+    previous = read(baseline_from / "journal.json")["decisions"]
+    if "student_model" not in previous or "student_threshold" not in previous:
+        raise SystemExit(f"{baseline_from} recorded no trained student and threshold")
+    model = previous["student_model"] | {"checkpoint": local_checkpoint(baseline_from,
+                                                                        previous["student_model"]["checkpoint"])}
+    threshold = previous["student_threshold"]["threshold"]
+    test = [w for w in read(root / "student" / "round_dataset.json")["windows"] if w["split"] == "test"]
+    infer = make_infer(journal, model, root / "student" / "baseline", "round/baseline/infer")
+
+    def labels_of(window: dict) -> list[dict]:
+        return read_rows(root / "videos" / window["window_id"] / "labels" / LABELS / "rows.jsonl")
+
+    frames = {w["window_id"]: infer(w) for w in test}
+    per_window, scored = score_test(test, frames, threshold, labels_of)
+    result = {
+        "note": "The previous round's student on this round's test windows, at its own threshold: agreement with "
+                "SAM 3's unreviewed labels, never accuracy.",
+        "baseline_from": baseline_from.as_posix(), "trained_on": model["trained_on"],
+        "checkpoint_sha256": model["checkpoint"]["sha256"], "threshold": threshold,
+        "test_days": sorted({w["day"] for w in test}), **scored,
+        "per_window": {k: {x: v[x] for x in ("left_boxes", "right_boxes", "matched", "agreement")}
+                       for k, v in per_window.items()}}
+    current = root / "student" / "round_eval.json"
+    if current.exists():
+        this = read(current)
+        shared = sorted(set(this["per_window"]) & set(per_window))
+        moved = {k: this["per_window"][k]["agreement"] - per_window[k]["agreement"] for k in shared}
+        result["against_this_round"] = {
+            "windows": len(shared), "margin": BASELINE_MARGIN,
+            "better": sum(m > BASELINE_MARGIN for m in moved.values()),
+            "worse": sum(m < -BASELINE_MARGIN for m in moved.values()),
+            "this_round": this["agreement"]["all"]["agreement"], "baseline": scored["agreement"]["all"]["agreement"],
+            "by_year": {y: {"this_round": this.get("by_period", {}).get("year", {}).get(y, {}).get("agreement", {})
+                            .get("all", {}).get("agreement"), "baseline": v["agreement"]["all"]["agreement"]}
+                        for y, v in scored["by_period"]["year"].items()}}
+    save(root / "student" / "baseline_eval.json", result)
     return result
 
 
@@ -1006,9 +1100,11 @@ def local_eval(root: Path, videos: list[Path], render: str | None = None) -> dic
 def main() -> None:
     os.environ.update(OFFLINE)  # Training and inference need no network
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=[*ROUND_STAGES, "round", "local-eval"])
+    parser.add_argument("stage", choices=[*ROUND_STAGES, "round", "round-baseline", "local-eval"])
     parser.add_argument("--root", type=Path, default=ROUND_ROOT, help="Round folder holding journal.json")
     parser.add_argument("--validation-from", type=Path, help="An earlier round's journal.json: keep its validation days")
+    parser.add_argument("--baseline-from", type=Path,
+                        help="round-baseline: the previous round's folder, whose student runs on this round's test days")
     parser.add_argument("--video-dir", type=Path, action="append", default=[],
                         help="local-eval: a SAM 3 output folder holding video.json and labels/ (repeatable)")
     parser.add_argument("--render", nargs="?", const="compare", choices=list(LOCAL_RENDERS),
@@ -1021,6 +1117,10 @@ def main() -> None:
         result = local_eval(args.root, args.video_dir, args.render)
     elif args.stage == "round-eval":
         result = round_eval(args.root)
+    elif args.stage == "round-baseline":
+        if not args.baseline_from:
+            parser.error("round-baseline needs --baseline-from")
+        result = round_baseline(args.root, args.baseline_from)
     elif args.stage == "round":
         result = {"train": round_train(args.root, args.validation_from), "eval": round_eval(args.root)}
     else:

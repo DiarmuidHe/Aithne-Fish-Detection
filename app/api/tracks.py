@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings, get_settings
-from app.db.database import get_db, session_factory_for
+from app.api.deps import get_user_db
+from app.db.database import session_factory_for
 from app.db.models import FishTrack, Video, VideoProcessingStatus, utc_now
 from app.schemas.track import (
     FishTrackRead,
@@ -48,7 +49,7 @@ router = APIRouter(prefix="/tracks", tags=["tracks"])
 def review_tracks(
     payload: TrackBulkReviewUpdate,
     band: float = Query(DEFAULT_BORDERLINE_BAND, ge=0, le=1),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
 ) -> list[dict]:
     """Apply one decision to many tracks. "Accept all visible" and undo need this."""
 
@@ -90,7 +91,7 @@ def review_tracks(
 
 @router.patch("/{track_id}/review", response_model=FishTrackRead)
 def review_track(track_id: uuid.UUID, payload: TrackReviewUpdate,
-                 db: Session = Depends(get_db)) -> FishTrack:
+                 db: Session = Depends(get_user_db)) -> FishTrack:
     track = get_track(track_id, db)
     video = db.scalars(select(Video).where(Video.id == track.video_id).with_for_update()).one()
     if video.processing_status != "completed":
@@ -110,7 +111,7 @@ def review_track(track_id: uuid.UUID, payload: TrackReviewUpdate,
 def assign_track_species(
     track_id: uuid.UUID,
     payload: TrackSpeciesUpdate,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
 ) -> FishTrack:
     """Record the name a person decided this fish carries, or take it back.
 
@@ -133,7 +134,7 @@ def assign_track_species(
 def create_track_clip(
     track_id: uuid.UUID,
     refresh: bool = Query(False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> TrackClipRead:
     """Cut a short cropped video that follows this one fish through the source."""
@@ -152,7 +153,7 @@ def create_track_clip(
 def get_track_clip(
     track_id: uuid.UUID,
     download: bool = Query(False),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> FileResponse:
     track = get_track(track_id, db)
@@ -174,7 +175,7 @@ def get_track_clip(
 @router.get("/{track_id}/thumbnail")
 def get_track_thumbnail(
     track_id: uuid.UUID,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> FileResponse:
     """One small crop of this fish. Generated per video; see /videos/{id}/thumbnails."""
@@ -185,7 +186,7 @@ def get_track_thumbnail(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Fish thumbnail has not been generated")
     # A track id is replaced when processing reruns, so its crop never changes.
     return FileResponse(path, media_type="image/jpeg",
-                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.post("/{track_id}/identify", response_model=TrackIdentificationRead, status_code=202)
@@ -193,7 +194,7 @@ def identify_track(
     track_id: uuid.UUID,
     background: BackgroundTasks,
     payload: SpeciesIdentificationRequest | None = None,
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> dict:
     """Send this one fish's best frames to Fishial and store the name it agrees on.
@@ -219,12 +220,12 @@ def identify_track(
 
 
 @router.get("/{track_id}/identification", response_model=TrackIdentificationRead)
-def get_track_identification(track_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
+def get_track_identification(track_id: uuid.UUID, db: Session = Depends(get_user_db)) -> dict:
     return identification_payload(get_track(track_id, db))
 
 
 @router.get("/{track_id}", response_model=FishTrackRead)
-def get_track(track_id: uuid.UUID, db: Session = Depends(get_db)) -> FishTrack:
+def get_track(track_id: uuid.UUID, db: Session = Depends(get_user_db)) -> FishTrack:
     track = db.scalars(
         select(FishTrack)
         .where(FishTrack.id == track_id)

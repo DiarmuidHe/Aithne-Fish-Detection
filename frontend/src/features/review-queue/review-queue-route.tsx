@@ -12,7 +12,7 @@ import {
   PanelError,
   Skeleton,
   SkeletonRows,
-  StatusPill,
+  StatusText,
 } from '@/components/base/feedback';
 import { Modal } from '@/components/base/popups';
 import { AppBarSlot } from '@/components/layout/shell';
@@ -256,7 +256,7 @@ export function ReviewQueueRoute() {
 
   const position = `Track ${queueTracks.length === 0 ? 0 : trackIndex + 1} of ${
     queueTracks.length
-  } · Recording ${videoIndex + 1} of ${queueVideos.length}`;
+  }, Recording ${videoIndex + 1} of ${queueVideos.length}`;
 
   return (
     <div className={styles.workspace}>
@@ -288,7 +288,7 @@ export function ReviewQueueRoute() {
         <div className={styles.paneHeader}>
           <span className="label">Queue</span>
           <span className={styles.paneCount}>
-            {plural(queueTracks.length, 'track')} here · {queueVideos.length} recordings
+            {plural(queueTracks.length, 'track')} here, {queueVideos.length} recordings
           </span>
         </div>
 
@@ -405,7 +405,6 @@ export function ReviewQueueRoute() {
           {currentVideo ? (
             <p className={styles.evidenceMeta}>
               <span>{formatDateTime(currentVideo.created_at)}</span>
-              <span className={styles.metaDot} aria-hidden="true" />
               <span>{currentVideo.camera_id ?? 'No camera'}</span>
             </p>
           ) : null}
@@ -448,9 +447,9 @@ export function ReviewQueueRoute() {
                 <Fact
                   term="Decision"
                   value={
-                    <StatusPill status={currentTrack.accepted ? 'completed' : 'uploaded'}>
+                    <StatusText status={currentTrack.accepted ? 'completed' : 'uploaded'}>
                       {currentTrack.review_state}
-                    </StatusPill>
+                    </StatusText>
                   }
                 />
                 {currentTrack.reviewed_at ? (

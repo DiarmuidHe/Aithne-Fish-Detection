@@ -20,6 +20,7 @@ from app.services.processing_config import (
     capture_processing_configuration,
     serialize_processing_configuration,
 )
+from app.services.detection_models import DEFAULT_MODEL_ID, DetectionModel
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ async def register_uploaded_video(
     db: Session,
     upload: UploadFile,
     settings: Settings,
+    owner_id: uuid.UUID,
     camera_id: str | None = None,
 ) -> Video:
     original_filename = Path(upload.filename or "upload").name
@@ -81,6 +83,7 @@ async def register_uploaded_video(
             path=storage_path,
             original_filename=original_filename,
             settings=settings,
+            owner_id=owner_id,
             camera_id=camera_id,
             size_bytes=bytes_written,
             content_sha256=content_digest.hexdigest(),
@@ -95,6 +98,7 @@ def register_video_from_path(
     path: Path,
     original_filename: str,
     settings: Settings,
+    owner_id: uuid.UUID,
     camera_id: str | None = None,
     size_bytes: int | None = None,
     content_sha256: str | None = None,
@@ -104,6 +108,7 @@ def register_video_from_path(
 
     metadata = extract_video_metadata(path)
     video = Video(
+        owner_id=owner_id,
         original_filename=Path(original_filename).name,
         storage_path=str(path),
         camera_id=camera_id,
@@ -127,7 +132,19 @@ def register_video_from_path(
     return video
 
 
-def enqueue_video_processing(db: Session, video_id: uuid.UUID, settings: Settings) -> ProcessingJob:
+class ProcessingModelConflict(RuntimeError):
+    pass
+
+
+def _check_active_model(job: ProcessingJob, model: DetectionModel | None) -> ProcessingJob:
+    if model is not None and job.configuration.get("detector_id", DEFAULT_MODEL_ID) != model.id:
+        raise ProcessingModelConflict("This video already has an active job with a different model.")
+    return job
+
+
+def enqueue_video_processing(
+    db: Session, video_id: uuid.UUID, settings: Settings, model: DetectionModel | None = None,
+) -> ProcessingJob:
     video = db.scalars(
         select(Video).where(Video.id == video_id).with_for_update()
     ).first()
@@ -137,7 +154,7 @@ def enqueue_video_processing(db: Session, video_id: uuid.UUID, settings: Setting
     active_job = _active_job_for_video(db, video_id)
     if active_job is not None:
         if not _processing_job_is_stale(active_job, settings):
-            return active_job
+            return _check_active_model(active_job, model)
         active_job.status = JobStatus.FAILED.value
         active_job.finished_at = _utc_now()
         active_job.error_message = (
@@ -145,7 +162,7 @@ def enqueue_video_processing(db: Session, video_id: uuid.UUID, settings: Setting
         )
         db.flush()
 
-    configuration = capture_processing_configuration(settings)
+    configuration = capture_processing_configuration(settings, model)
     job = ProcessingJob(
         video_id=video.id,
         status=JobStatus.QUEUED.value,
@@ -153,9 +170,9 @@ def enqueue_video_processing(db: Session, video_id: uuid.UUID, settings: Setting
         configuration_json=serialize_processing_configuration(configuration),
     )
     video.processing_status = VideoProcessingStatus.QUEUED.value
-    video.pipeline_name = str(settings.viame_tracker_pipeline)
-    video.model_name = settings.model_name
-    video.model_version = settings.model_version
+    video.pipeline_name = configuration["pipeline"]
+    video.model_name = configuration["model_name"]
+    video.model_version = configuration["model_version"]
     video.confidence_threshold = settings.min_fish_confidence
     # A previous render no longer represents the newly requested processing run.
     video.annotated_video_path = None
@@ -169,7 +186,7 @@ def enqueue_video_processing(db: Session, video_id: uuid.UUID, settings: Setting
         db.rollback()
         active_job = _active_job_for_video(db, video_id)
         if active_job is not None:
-            return active_job
+            return _check_active_model(active_job, model)
         raise
     db.refresh(job)
     return job

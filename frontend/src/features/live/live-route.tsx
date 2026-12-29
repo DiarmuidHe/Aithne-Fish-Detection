@@ -20,7 +20,7 @@ import {
   LoadingBar,
   PanelError,
   Skeleton,
-  StatusPill,
+  StatusText,
 } from '@/components/base/feedback';
 import { MediaGrid, MediaTile } from '@/components/base/media-grid';
 import { SingleSelect } from '@/components/base/select';
@@ -210,9 +210,7 @@ export function LiveRoute() {
       {/* Start and stop are the page's primary actions, so they live in the bar. */}
       <AppBarSlot area="context">
         <span>{activeLabel ?? 'No camera selected'}</span>
-        {session ? (
-          <StatusPill status={isRunning ? 'processing' : 'completed'}>{session.status}</StatusPill>
-        ) : null}
+        {isRunning ? <StatusText status="processing">{session.status}</StatusText> : null}
       </AppBarSlot>
       <AppBarSlot area="actions">
         <Button
@@ -253,11 +251,11 @@ export function LiveRoute() {
               value: source.key,
               // A running session is the stronger fact about a camera than its
               // broadcast state, so it takes the one suffix slot.
-              label: `${source.label}${source.location ? ` · ${source.location}` : ''}${
+              label: `${source.label}${source.location ? `, ${source.location}` : ''}${
                 source.active_session_id
-                  ? ' · monitoring'
-                  : health.data?.sources[source.key]
-                    ? ` · ${health.data.sources[source.key].state}`
+                  ? ', monitoring'
+                  : health.data?.sources[source.key]?.state === 'live'
+                    ? ', live'
                     : ''
               }`,
             }))}
@@ -337,10 +335,7 @@ export function LiveRoute() {
               <span className={styles.stageLabel}>
                 {activeLabel}
                 {isRunning ? (
-                  <>
-                    <span className={styles.liveDot} aria-hidden="true" />
-                    <span className={styles.liveWord}>Live</span>
-                  </>
+                  <span className={styles.liveWord}>Live</span>
                 ) : null}
               </span>
             ) : null}
@@ -430,10 +425,13 @@ export function LiveRoute() {
                   ? 'Waiting for frames'
                   : `${session.lag_seconds.toFixed(1)}s since the latest analyzed frame`}
               </span>
-              <span className={styles.lagDot} aria-hidden="true" />
               <span className={styles.lag}>{session.reconnect_count} reconnects</span>
-              <span className={styles.lagDot} aria-hidden="true" />
               <span className={styles.lag}>{session.dropped_segments} skipped segments</span>
+              {isRunning && !isStopping && session.max_session_seconds > 0 ? (
+                <span className={styles.lag}>
+                  Stops automatically after {Math.round(session.max_session_seconds / 6) / 10} min
+                </span>
+              ) : null}
               {session.status === 'queued' ? (
                 <span className={styles.lagNote}>Waiting for the live worker</span>
               ) : null}
@@ -530,15 +528,15 @@ export function LiveRoute() {
             ))}
           </dl>
           <p className={`note ${styles.speciesNote}`}>
-            {session.species_id.fish_enrolled}/{session.species_id.fish_target} enrolled ·{' '}
-            {species.data.review_required} need review ·{' '}
-            {species.data.declined > 0 ? `${species.data.declined} not named by the model · ` : ''}
+            {session.species_id.fish_enrolled}/{session.species_id.fish_target} enrolled,{' '}
+            {species.data.review_required} need review,{' '}
+            {species.data.declined > 0 ? `${species.data.declined} not named by the model, ` : ''}
             {species.data.api_calls} Fishial image calls ({species.data.calls_saved} saved)
             {session.species_id.manual_api_calls > 0
-              ? ` · ${session.species_id.manual_api_calls} requested by hand`
+              ? `, ${session.species_id.manual_api_calls} requested by hand`
               : ''}
             {Object.entries(species.data.review_reasons)
-              .map(([reason, count]) => ` · ${count} ${reason}`)
+              .map(([reason, count]) => `, ${count} ${reason}`)
               .join('')}
           </p>
         </Band>
@@ -577,16 +575,10 @@ function CameraDirectory({
   }, [sources, states]);
 
   const summary = React.useMemo(() => {
-    if (!states) return plural(sources.length, 'camera');
-    const counts = new Map<string, number>();
-    for (const source of sources) {
-      const state = states[source.key]?.state ?? 'unknown';
-      counts.set(state, (counts.get(state) ?? 0) + 1);
-    }
-    return [...counts]
-      .sort(([left], [right]) => (STATE_ORDER[left] ?? 9) - (STATE_ORDER[right] ?? 9))
-      .map(([state, count]) => `${count} ${state}`)
-      .join(' · ');
+    const live = sources.filter((source) => states?.[source.key]?.state === 'live').length;
+    return live > 0
+      ? `${plural(sources.length, 'camera')}, ${live} live`
+      : plural(sources.length, 'camera');
   }, [sources, states]);
 
   if (sources.length === 0) return null;
@@ -628,13 +620,11 @@ function CameraRow({
   const state = health?.state ?? 'unknown';
   return (
     <li className={styles.cameraRow} data-state={state}>
-      {/* The dot is decoration; the word beside it is what a reader is told. */}
-      <span className={styles.cameraDot} aria-hidden="true" />
       <span className={styles.cameraName}>
         {source.label}
         {source.location ? <span className={styles.cameraWhere}>{source.location}</span> : null}
       </span>
-      <span className={styles.cameraState}>{health ? state : 'not checked'}</span>
+      <span className={styles.cameraState}>{state === 'live' ? 'Live' : ''}</span>
       <span className={styles.cameraDetail} title={health?.detail ?? undefined}>
         {health?.detail ?? ''}
       </span>
@@ -714,7 +704,7 @@ function LiveTile({ track }: { track: LiveTrack }) {
       }
       subtitle={track.id.slice(0, 8)}
       flag={badgeFor(track) || undefined}
-      meta={`${track.detection_count} detections · ${formatPercent(track.max_confidence, 0)} · ${formatClock(track.last_seen_at)}`}
+      meta={`${track.detection_count} detections, ${formatPercent(track.max_confidence, 0)}, ${formatClock(track.last_seen_at)}`}
       footnote={track.media_error ?? undefined}
       actions={
         <>
@@ -750,7 +740,7 @@ function badgeFor(track: LiveTrack): string {
   if (track.manual_species) return 'Named by hand';
   const state = track.fishial_state;
   if (state === 'identified') {
-    return `Named · ${formatPercent(track.fishial_species_confidence ?? 0, 0)}`;
+    return `Named, ${formatPercent(track.fishial_species_confidence ?? 0, 0)}`;
   }
   if (state === 'review_required' || state === 'error') {
     const diagnostics = track.fishial_diagnostics ?? {};
@@ -764,7 +754,7 @@ function badgeFor(track: LiveTrack): string {
       return `${label} (${formatPercent(candidate.max_score, 0)} best score${rejected})`;
     });
     return candidates.length
-      ? `Review required · Tentative: ${candidates.join('; ')} · ${reason}${scope}`
+      ? `Review required. Tentative: ${candidates.join('; ')}. ${reason}${scope}`
       : `Review required: ${reason}${scope}`;
   }
   if (state === 'candidate') return 'Staged for identification';

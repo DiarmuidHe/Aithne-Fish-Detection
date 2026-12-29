@@ -39,7 +39,16 @@ services:
     environment:
       <<: *fishial-environment
       APP_NAME: Fish Monitor
-      DATABASE_URL: postgresql+psycopg://fish:fish@postgres:5432/fish_monitor
+      # Accounts. Without JWT_SECRET everyone is signed out when the API restarts;
+      # docker-compose.prod.yml refuses to start without one.
+      JWT_SECRET: "${JWT_SECRET:-}"
+      SESSION_MAX_HOURS: "${SESSION_MAX_HOURS:-12}"
+      SESSION_IDLE_MINUTES: "${SESSION_IDLE_MINUTES:-120}"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      # Read once, by the migration that introduces accounts: who gets the videos
+      # that were uploaded before there were any.
+      EXISTING_DATA_OWNER: "${EXISTING_DATA_OWNER:-owner}"
+      DATABASE_URL: "postgresql+psycopg://fish:${POSTGRES_PASSWORD:-fish}@postgres:5432/fish_monitor"
       AUTO_CREATE_TABLES: "false"
       UPLOAD_ROOT: /data/uploads
       JOB_ROOT: /data/jobs
@@ -59,6 +68,7 @@ services:
       LIVE_LOST_TRACK_SECONDS: "${LIVE_LOST_TRACK_SECONDS:-10}"
       LIVE_FPS: "${LIVE_FPS:-4}"
       LIVE_ACTIVITY_WINDOW_SECONDS: "${LIVE_ACTIVITY_WINDOW_SECONDS:-60}"
+      LIVE_MAX_SESSION_SECONDS: "${LIVE_MAX_SESSION_SECONDS:-600}"
       LIVE_WORKER_STALE_SECONDS: "${LIVE_WORKER_STALE_SECONDS:-120}"
       CVAT_DEV_MODE: "${CVAT_DEV_MODE:-false}"
       CVAT_URL: "${CVAT_URL:-http://host.docker.internal:8080}"
@@ -68,8 +78,10 @@ services:
       CVAT_PASSWORD: "${CVAT_PASSWORD:-}"
     volumes:
       - ./data:/data
+    # This machine only. Other people reach it through docker-compose.prod.yml's proxy.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+      - "[::1]:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -84,7 +96,7 @@ services:
       context: .
       dockerfile: Dockerfile.worker
     environment:
-      DATABASE_URL: postgresql+psycopg://fish:fish@postgres:5432/fish_monitor
+      DATABASE_URL: "postgresql+psycopg://fish:${POSTGRES_PASSWORD:-fish}@postgres:5432/fish_monitor"
       AUTO_CREATE_TABLES: "false"
       UPLOAD_ROOT: /data/uploads
       JOB_ROOT: /data/jobs
@@ -113,6 +125,7 @@ services:
       LIVE_MAX_RETRIES: "${LIVE_MAX_RETRIES:-10}"
       LIVE_READ_TIMEOUT_SECONDS: "${LIVE_READ_TIMEOUT_SECONDS:-20}"
       LIVE_DETECTOR_TIMEOUT_SECONDS: "${LIVE_DETECTOR_TIMEOUT_SECONDS:-60}"
+      LIVE_MAX_SESSION_SECONDS: "${LIVE_MAX_SESSION_SECONDS:-600}"
       LIVE_WORKER_STALE_SECONDS: "${LIVE_WORKER_STALE_SECONDS:-120}"
       LIVE_MAX_PENDING_SEGMENTS: "${LIVE_MAX_PENDING_SEGMENTS:-3}"
       LIVE_RECORDING_ENABLED: "${LIVE_RECORDING_ENABLED:-true}"
@@ -148,13 +161,15 @@ services:
     environment:
       POSTGRES_DB: fish_monitor
       POSTGRES_USER: fish
-      POSTGRES_PASSWORD: fish
+      # Only read when the volume is first created; see docs/deployment.md to change it.
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-fish}"
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
+      - "[::1]:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U fish -d fish_monitor"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fish -d fish_monitor"]
       interval: 5s
       timeout: 5s
       retries: 20

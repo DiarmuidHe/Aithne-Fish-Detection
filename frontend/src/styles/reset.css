@@ -77,7 +77,6 @@ table {
   border-radius: var(--radius-control);
 }
 
-/* Selected text takes a pale wash of the interaction blue, so ink reads through. */
 ::selection {
   background: var(--selection);
 }

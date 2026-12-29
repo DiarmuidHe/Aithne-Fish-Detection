@@ -10,6 +10,7 @@ import popup from './popup.module.css';
 export interface Option {
   value: string;
   label: string;
+  disabled?: boolean;
   /** Shown right-aligned, e.g. how many videos a facet would match. */
   count?: number;
 }
@@ -133,7 +134,12 @@ export function SingleSelect({
           <Select.Popup className={popup.popup}>
             <Select.List>
               {options.map((option) => (
-                <Select.Item key={option.value} value={option.value} className={popup.item}>
+                <Select.Item
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.disabled}
+                  className={popup.item}
+                >
                   <Select.ItemIndicator className={popup.indicator}>
                     <CheckIcon />
                   </Select.ItemIndicator>

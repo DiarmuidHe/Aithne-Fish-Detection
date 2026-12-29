@@ -131,32 +131,12 @@
   color: var(--ink);
 }
 
-/* "updating" is a word with a pulse, not a spinner competing with the list. */
 /* Background refresh in progress: activity, not something to press. */
 .updating {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   color: var(--ink-muted);
-}
-
-.updating::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: updating-pulse 1200ms var(--ease-in-out) infinite;
-}
-
-@keyframes updating-pulse {
-  0%,
-  100% {
-    opacity: 0.3;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -192,9 +172,8 @@
 }
 
 /*
- * A record row: a status rail on the left edge, a checkbox, two dense lines of
- * metadata, and actions that appear on approach. The rail is what lets an
- * operator scan processing state down the list without reading a word.
+ * A record row: a checkbox, two dense lines of metadata, and actions that
+ * appear on approach. The status is spelled out in words.
  */
 .rowWrap {
   position: relative;
@@ -207,64 +186,17 @@
   transition: background-color var(--motion-fast) var(--ease-out);
 }
 
-.rowWrap::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-  background: transparent;
-  transition: background-color var(--motion-fast) var(--ease-out);
-}
-
-/*
- * The edge answers "how did this one go", in the status hues at full strength
- * — a 3px rule is not text, so it does not need the darkened text values.
- */
-.rowWrap[data-status='completed']::before {
-  background: var(--status-completed-edge);
-}
-
-.rowWrap[data-status='failed']::before {
-  background: var(--status-failed-edge);
-}
-
-.rowWrap[data-status='flagged']::before,
-.rowWrap[data-status='awaiting']::before {
-  background: var(--status-flagged-edge);
-}
-
-.rowWrap[data-status='processing']::before {
-  background: var(--status-processing-edge);
-}
-
-/* Queued is waiting, not running, so its edge stays neutral like its pill. */
-.rowWrap[data-status='queued']::before {
-  background: var(--status-queued-edge);
-}
-
 .rowWrap:hover {
   background: var(--surface-hover);
 }
 
-/*
- * Selection answers a different question — "which ones am I acting on" — so it
- * gets its own hue rather than a deeper green. Ticked rows take the blue wash;
- * the open record takes the wash and the edge, which outranks the status edge
- * because the status is still spelled out in the row's own pill.
- */
+/* Ticked rows and the open record take the blue wash. */
 .rowWrap[data-selected] {
   background: var(--accent-quiet);
 }
 
 .rowWrap[data-current] {
   background: var(--accent-quiet);
-}
-
-.rowWrap[data-current]::before {
-  background: var(--accent);
-  width: 3px;
 }
 
 .rowWrap[data-selected]:hover,
@@ -304,23 +236,10 @@
   white-space: nowrap;
 }
 
-/* A recorded live session sits in the library beside uploads; the badge says
-   where the footage came from without competing with the processing status. */
-.rowBadge {
-  flex: none;
-  padding: 1px 6px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 999px;
-  font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
 .rowMeta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-3);
   font-size: var(--text-2xs);
   line-height: var(--leading-2xs);
   color: var(--ink-muted);
@@ -333,15 +252,6 @@
   gap: 3px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-}
-
-/* A dot instead of a typed interpunct, so the rhythm is even. */
-.rowDot {
-  width: 2px;
-  height: 2px;
-  border-radius: 50%;
-  background: var(--hairline-strong);
-  flex: none;
 }
 
 /* Figure then unit: the number is monospaced, the unit is not. */

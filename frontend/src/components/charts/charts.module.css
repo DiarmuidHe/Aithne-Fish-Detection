@@ -126,6 +126,7 @@
 }
 
 .fill {
+  display: block;
   height: 100%;
   border-radius: 2px;
   background: var(--chart-1);

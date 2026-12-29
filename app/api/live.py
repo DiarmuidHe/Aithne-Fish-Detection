@@ -13,7 +13,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings, get_settings
-from app.db.database import get_db, session_factory_for
+from app.api.deps import AuthContext, get_user_db, require_user
+from app.db.database import session_factory_for
+from app.db.scoping import ALL_OWNERS
 from app.db.models import (
     LIVE_OPEN_STATUSES,
     LiveFishDetection,
@@ -22,6 +24,7 @@ from app.db.models import (
     utc_now,
 )
 from app.schemas.track import TrackSpeciesUpdate
+from app.services.auth import session_is_live
 from app.services.live_monitor import aware, stored_media_path
 from app.services.live_source import probe_sources
 from app.services.species_quality import review_diagnostics
@@ -71,6 +74,21 @@ def open_session_for(db, source_key=None):
     return db.scalar(query.order_by(LiveMonitorSession.created_at))
 
 
+def camera_in_use(db):
+    """The camera the one live worker is on, whoever started it; None when it is free.
+
+    Deliberately looks across accounts, and so returns a bare key rather than a
+    session: that somebody is using the worker is all another account may learn.
+    """
+
+    return db.scalar(select(LiveMonitorSession.source_key).where(
+        LiveMonitorSession.status.in_(LIVE_OPEN_STATUSES)).order_by(
+            LiveMonitorSession.created_at).limit(1).execution_options(**{ALL_OWNERS: True}))
+
+
+WORKER_BUSY = "The live worker is in use by another account. Try again once it is free."
+
+
 def get_session(db, session_id):
     session = db.get(LiveMonitorSession, session_id)
     if session is None:
@@ -108,6 +126,7 @@ def session_data(session, settings, db):
         "reconnect_count": session.reconnect_count,
         "lag_seconds": max(0, (now - aware(session.last_frame_at)).total_seconds()) if session.last_frame_at else None,
         "lost_track_seconds": settings.live_lost_track_seconds,
+        "max_session_seconds": settings.live_max_session_seconds,
         "annotated_stream_url": f"/live/{session.id}/annotated-stream" if session.snapshot_path else None,
         "source_key": session.source_key, "source_label": source_label(settings, session.source_key),
     }
@@ -137,7 +156,7 @@ def track_data(track):
 
 
 @router.get("/sources")
-def sources(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+def sources(db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
     """Everything the camera selector needs: the configured list and what is running."""
 
     active = {row.source_key: str(row.id) for row in db.scalars(select(LiveMonitorSession).where(
@@ -179,7 +198,7 @@ def sources_health(settings: Settings = Depends(get_settings)):
 
 
 @router.get("/latest")
-def latest(source: str | None = Query(default=None), db: Session = Depends(get_db),
+def latest(source: str | None = Query(default=None), db: Session = Depends(get_user_db),
            settings: Settings = Depends(get_settings)):
     configured = get_source(settings, source)
     session = db.scalar(select(LiveMonitorSession).where(
@@ -190,7 +209,8 @@ def latest(source: str | None = Query(default=None), db: Session = Depends(get_d
 
 
 @router.post("/start", status_code=202)
-def start(body: StartRequest | None = None, db: Session = Depends(get_db),
+def start(body: StartRequest | None = None, auth: AuthContext = Depends(require_user),
+          db: Session = Depends(get_user_db),
           settings: Settings = Depends(get_settings)):
     configured = get_source(settings, body.source if body else None)
     target = (body.species_id_fish_target or 0) if body else 0
@@ -212,7 +232,9 @@ def start(body: StartRequest | None = None, db: Session = Depends(get_db),
         if running is not None:
             raise HTTPException(409, f"{source_label(settings, running.source_key)} is already being monitored; "
                                      f"stop it before starting {configured.label}")
-        session = LiveMonitorSession(source_url=configured.url, source_key=configured.key,
+        if camera_in_use(db) is not None:
+            raise HTTPException(409, WORKER_BUSY)
+        session = LiveMonitorSession(owner_id=auth.user_id, source_url=configured.url, source_key=configured.key,
             species_id_enabled=target > 0, species_id_fish_target=target,
             species_id_frames_per_fish=frames)
         db.add(session)
@@ -224,12 +246,15 @@ def start(body: StartRequest | None = None, db: Session = Depends(get_db),
             db.rollback()
             session = open_session_for(db, configured.key)
             if session is None:
+                # Another account won the race for this camera.
+                if camera_in_use(db) is not None:
+                    raise HTTPException(409, WORKER_BUSY) from None
                 raise
     return session_data(session, settings, db)
 
 
 @router.post("/{session_id}/stop")
-def stop(session_id: uuid.UUID, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+def stop(session_id: uuid.UUID, db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
     session = get_session(db, session_id)
     if session.status in LIVE_OPEN_STATUSES:
         session.stop_requested = True
@@ -242,12 +267,12 @@ def stop(session_id: uuid.UUID, db: Session = Depends(get_db), settings: Setting
 
 
 @router.get("/{session_id}/status")
-def status(session_id: uuid.UUID, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+def status(session_id: uuid.UUID, db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
     return session_data(get_session(db, session_id), settings, db)
 
 
 @router.get("/{session_id}/species")
-def species(session_id: uuid.UUID, db: Session = Depends(get_db)):
+def species(session_id: uuid.UUID, db: Session = Depends(get_user_db)):
     session = get_session(db, session_id)
     rows = db.execute(select(LiveFishTrack.fishial_species, func.count(),
                              func.avg(LiveFishTrack.fishial_species_confidence)).where(
@@ -274,7 +299,7 @@ def species(session_id: uuid.UUID, db: Session = Depends(get_db)):
 
 
 @router.get("/{session_id}/activity")
-def activity(session_id: uuid.UUID, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+def activity(session_id: uuid.UUID, db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
     session = get_session(db, session_id)
     # Detections carry capture timestamps, which trail the clock by the chunk and
     # inference time, so window the analyzed timeline rather than the wall clock.
@@ -302,7 +327,7 @@ def activity(session_id: uuid.UUID, db: Session = Depends(get_db), settings: Set
 @router.get("/{session_id}/tracks")
 def tracks(session_id: uuid.UUID, status: str | None = Query(default=None, pattern="^(active|finalized)$"),
            limit: int = Query(default=100, ge=1, le=500), offset: int = Query(default=0, ge=0),
-           db: Session = Depends(get_db)):
+           db: Session = Depends(get_user_db)):
     get_session(db, session_id)
     query = select(LiveFishTrack).where(LiveFishTrack.session_id == session_id)
     if status:
@@ -312,7 +337,7 @@ def tracks(session_id: uuid.UUID, status: str | None = Query(default=None, patte
 
 @router.get("/{session_id}/clips")
 def clips(session_id: uuid.UUID, limit: int = Query(default=50, ge=1, le=500),
-          offset: int = Query(default=0, ge=0), db: Session = Depends(get_db)):
+          offset: int = Query(default=0, ge=0), db: Session = Depends(get_user_db)):
     get_session(db, session_id)
     return [track_data(t) for t in db.scalars(select(LiveFishTrack).where(
         LiveFishTrack.session_id == session_id, LiveFishTrack.status == "finalized").order_by(
@@ -331,7 +356,7 @@ def checked_path(settings, session_id, value):
 
 @router.post("/tracks/{track_id}/identify", status_code=202)
 def identify_live_track(track_id: uuid.UUID, background: BackgroundTasks,
-                        body: IdentifyRequest | None = None, db: Session = Depends(get_db),
+                        body: IdentifyRequest | None = None, db: Session = Depends(get_user_db),
                         settings: Settings = Depends(get_settings)):
     """Name one fish an operator picked out of the live view, on demand.
 
@@ -356,7 +381,7 @@ def identify_live_track(track_id: uuid.UUID, background: BackgroundTasks,
 
 @router.patch("/tracks/{track_id}/species")
 def assign_live_track_species(track_id: uuid.UUID, payload: TrackSpeciesUpdate,
-                              db: Session = Depends(get_db)):
+                              db: Session = Depends(get_user_db)):
     """Name a fish in the live view yourself, without waiting on a classifier.
 
     The same column and the same rules as a library track: its own field, nothing
@@ -377,7 +402,7 @@ def assign_live_track_species(track_id: uuid.UUID, payload: TrackSpeciesUpdate,
 
 
 @router.get("/tracks/{track_id}/clip")
-def clip(track_id: uuid.UUID, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+def clip(track_id: uuid.UUID, db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
     track = db.get(LiveFishTrack, track_id)
     if track is None:
         raise HTTPException(404, "Live fish track not found")
@@ -385,18 +410,21 @@ def clip(track_id: uuid.UUID, db: Session = Depends(get_db), settings: Settings 
 
 
 @router.get("/tracks/{track_id}/crop")
-def crop(track_id: uuid.UUID, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+def crop(track_id: uuid.UUID, db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
     track = db.get(LiveFishTrack, track_id)
     if track is None:
         raise HTTPException(404, "Live fish track not found")
     return FileResponse(checked_path(settings, track.session_id, track.crop_path), media_type="image/jpeg")
 
 
-async def annotated_frames(factory, session_id, settings, request):
+async def annotated_frames(factory, session_id, settings, request, auth_session_id=None):
     previous = None
     while not await request.is_disconnected():
         content = None
         with factory() as db:
+            # A stream outlives the check that opened it, so signing out has to end it.
+            if auth_session_id is not None and not session_is_live(db, auth_session_id, settings):
+                return
             session = db.get(LiveMonitorSession, session_id)
             if session is None:
                 return
@@ -420,7 +448,8 @@ async def annotated_frames(factory, session_id, settings, request):
 
 @router.get("/{session_id}/annotated-stream")
 def annotated_stream(session_id: uuid.UUID, request: Request, snapshot: bool = False,
-                     db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+                     auth: AuthContext = Depends(require_user),
+                     db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
     session = get_session(db, session_id)
     if not session.snapshot_path:
         raise HTTPException(503, "Waiting for the first analyzed camera frames", headers={"Retry-After": "2"})
@@ -429,6 +458,6 @@ def annotated_stream(session_id: uuid.UUID, request: Request, snapshot: bool = F
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
     factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
     db.close()
-    return StreamingResponse(annotated_frames(factory, session_id, settings, request),
+    return StreamingResponse(annotated_frames(factory, session_id, settings, request, auth.session_id),
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

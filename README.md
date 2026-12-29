@@ -76,6 +76,27 @@ When the containers are healthy, open [http://localhost:8000](http://localhost:8
 the top identifies the active mode, shows PostgreSQL and worker availability, and repeats the
 correct startup command.
 
+## Accounts
+
+Everything except the home page and the sign-in page needs an account, and each account sees
+only its own uploads, live sessions, tracks and exports. There is no public sign-up. Accounts are
+managed from the server, and passwords are prompted for:
+
+```bash
+docker compose exec api python -m app.manage create-user ann
+docker compose exec api python -m app.manage set-password ann
+docker compose exec api python -m app.manage list-users
+```
+
+`rename-user`, `disable-user` and `enable-user` work the same way. Signed-in users change their own
+password from the menu at the top right.
+
+**Upgrading a deployment that already has videos:** migration `0013_accounts` gives them all to one
+account called `owner` (set `EXISTING_DATA_OWNER` before upgrading to choose another name). It has
+no password, so nobody can sign in to it until you run `set-password owner`.
+
+To put the app on the internet, follow [Deployment](docs/deployment.md).
+
 ## Dashboard Workflow
 
 1. Select **Choose a video**, pick an MP4, MOV, AVI, or MKV file, and select **Upload video**.
@@ -474,9 +495,23 @@ use environment interpolation for them. Rebuild/recreate the worker after changi
 pipeline path and `VIAME_FRAME_NUMBER_OFFSET=-1` remain explicit in `docker-compose.gpu.yml`.
 
 Every queued job records the mode, pipeline, model identifiers, downsample rate, frame offset,
-detector and tracker thresholds, acceptance threshold, mock fixture name (when applicable), and a
-digest of the administrator-controlled runner command. Workers execute the persisted numerical and
-pipeline settings, so later environment changes do not silently alter an already queued job.
+detector and tracker thresholds, and acceptance threshold. VIAME jobs record the runner command
+digest and the sample fixture name when applicable. Checkpoint-backed jobs record the model's
+SHA-256. Workers use the persisted settings for each run.
+
+To choose a detector, open a video in the Library and select **Start processing**. The same
+model picker is available from the video row menu and for batch processing. **Process again**
+uses the chosen detector to replace the previous tracks and review decisions.
+
+The GPU Compose setup makes the local model runtime available to the processing worker.
+The picker lists VIAME, SmartBay RF-DETR, SAM 3, Marine Institute and murky-water YOLO,
+Fishial, and Megalodon. The API and worker use the shared `data/models` and `data/outputs`
+directories. Missing checkpoints appear as unavailable, and the worker verifies their
+SHA-256 before loading. See
+[`detection_models.py`](app/services/detection_models.py) for the checkpoint locations.
+Megalodon finds generic marine objects, so its tracks require review before they count as fish.
+Set `DETECTION_MODELS_ENABLED=false` before rebuilding the GPU stack to omit the local
+model runtime. The mock Compose setup offers the sample fixture.
 
 VIAME's `vidl_ffmpeg` track writer reports the first source frame as frame 1. The GPU worker keeps
 `downsampler:renumber_frames=false` so downsampled frames retain source-video identifiers, then
@@ -788,6 +823,7 @@ Signed media URLs are never logged or returned by the API.
 | `LIVE_MAX_RETRIES` | `10` | Consecutive retries before failing the session |
 | `LIVE_READ_TIMEOUT_SECONDS` | `20` | Source resolution/read timeout |
 | `LIVE_DETECTOR_TIMEOUT_SECONDS` | `60` | Maximum VIAME time per chunk |
+| `LIVE_MAX_SESSION_SECONDS` | `600` | A session stops itself after this long, reconnects included; `0` removes the limit |
 | `LIVE_WORKER_STALE_SECONDS` | `120` | Recover abandoned sessions on worker startup/poll |
 | `LIVE_MAX_PENDING_SEGMENTS` | `3` | Backlog retained when inference falls behind |
 | `LIVE_RECORDING_ENABLED` | `true` | Keep analyzed chunks and publish the session as a video |

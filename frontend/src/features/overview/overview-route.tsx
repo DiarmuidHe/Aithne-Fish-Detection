@@ -10,7 +10,7 @@ import {
   PanelError,
   Skeleton,
   SkeletonRows,
-  StatusPill,
+  StatusText,
 } from '@/components/base/feedback';
 import {
   AppBarSlot,
@@ -30,7 +30,7 @@ import styles from './overview.module.css';
  * operation right now.
  *
  * It is composed as four surfaces of four different materials, not as a grid of
- * cards. A dark console strip carries the figures and butts against the
+ * cards. A gradient console strip carries the figures and butts against the
  * application bar, so the marine spine wraps the top of the workspace. Anything
  * needing a person sits directly on the page under a hairline. The working half
  * — what arrived, and how far review has got — is one bordered workspace split
@@ -86,7 +86,7 @@ export function OverviewRoute() {
             <span className={styles.station}>
               <span className={styles.stationName}>All monitoring sites</span>
               <span className={styles.stationMeta}>
-                {system.data?.processing_mode === 'gpu' ? 'VIAME GPU' : 'Mock detections'} ·{' '}
+                {system.data?.processing_mode === 'gpu' ? 'VIAME GPU' : 'Mock detections'},{' '}
                 {plural(system.data?.worker.active_workers ?? 0, 'worker')}
               </span>
             </span>
@@ -135,7 +135,7 @@ export function OverviewRoute() {
           <span className={styles.attentionLabel}>Needs attention</span>
           {failed > 0 ? (
             <Link className={styles.attentionRow} to="/library?status=failed" data-tone="failed">
-              <StatusPill status="failed" />
+              <StatusText status="failed" />
               <span className={styles.attentionText}>
                 {plural(failed, 'run')} failed and produced no tracks.
               </span>
@@ -144,7 +144,7 @@ export function OverviewRoute() {
           ) : null}
           {awaiting > 0 ? (
             <Link className={styles.attentionRow} to="/review" data-tone="flagged">
-              <StatusPill status="awaiting" />
+              <StatusText status="awaiting" />
               <span className={styles.attentionText}>
                 {plural(awaiting, 'recording')} {awaiting === 1 ? 'has' : 'have'} tracks nobody
                 has decided on.
@@ -203,7 +203,7 @@ export function OverviewRoute() {
                         ? plural(video.accepted_track_count, 'fish')
                         : '—'}
                     </span>
-                    <StatusPill status={video.processing_status} />
+                    <StatusText status={video.processing_status} />
                   </Link>
                 </li>
               ))}

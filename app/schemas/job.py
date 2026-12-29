@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 class ProcessingConfigurationRead(BaseModel):
     schema_version: int | None = None
     worker_mode: str | None = None
+    detector_id: str | None = None
     pipeline: str | None = None
     downsample_fps: float | None = None
     frame_number_offset: int | None = None
@@ -24,6 +25,14 @@ class ProcessingConfigurationRead(BaseModel):
     viame_version: str | None = None
     mock_fixture: str | None = None
     run_command_sha256: str | None = None
+
+
+class DetectionModelRead(BaseModel):
+    id: str
+    label: str
+    description: str
+    available: bool
+    unavailable_reason: str | None
 
 
 class JobRead(BaseModel):

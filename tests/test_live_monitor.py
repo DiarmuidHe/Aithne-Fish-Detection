@@ -1029,6 +1029,26 @@ def test_worker_honors_stop_during_inference(db_session_factory, test_settings):
         assert session.status == "stopped" and session.frames_processed == 0
 
 
+@pytest.mark.parametrize("limit, expected", [(0.5, "stopped"), (0, "failed")])
+def test_session_stops_itself_at_the_time_limit(db_session_factory, test_settings, limit, expected):
+    """A camera that never recovers would otherwise reconnect for as long as it is allowed."""
+
+    test_settings.live_max_session_seconds = limit
+    test_settings.live_retry_seconds = test_settings.live_max_retry_seconds = .001
+    test_settings.live_max_retries = 1_000_000 if limit else 2
+    def fail(*_):
+        raise LiveSourceError("No camera media available")
+    with db_session_factory() as db:
+        sid = new_session(db).id
+    claim_session(db_session_factory, "test")
+    run_session(sid, test_settings, db_session_factory, resolver=fail)
+    with db_session_factory() as db:
+        session = db.get(LiveMonitorSession, sid)
+        assert session.status == expected
+        assert session.stopped_at is not None
+        assert (session.error_message is None) == (expected == "stopped")
+
+
 def test_clip_failure_still_finalizes_and_preserves_crop(db_session_factory, test_settings, synthetic_frame, monkeypatch):
     with db_session_factory() as db:
         tracker = LiveTracker(db, new_session(db), test_settings)

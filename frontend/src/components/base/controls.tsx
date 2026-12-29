@@ -29,6 +29,8 @@ export interface TextFieldProps {
   maxLength?: number;
   type?: string;
   required?: boolean;
+  autoComplete?: string;
+  autoFocus?: boolean;
 }
 
 export function TextField({
@@ -41,6 +43,8 @@ export function TextField({
   maxLength,
   type = 'text',
   required,
+  autoComplete,
+  autoFocus,
 }: TextFieldProps) {
   return (
     <Field.Root name={name} className={styles.fieldRoot}>
@@ -53,6 +57,8 @@ export function TextField({
           placeholder={placeholder}
           maxLength={maxLength}
           required={required}
+          autoComplete={autoComplete}
+          autoFocus={autoFocus}
           onChange={(event) => onChange(event.target.value)}
         />
       </span>

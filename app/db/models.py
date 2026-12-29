@@ -45,10 +45,81 @@ class JobStatus(str, enum.Enum):
     FAILED = "failed"
 
 
+class User(Base):
+    """An account. Every upload and live session belongs to exactly one."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
+    # Stored normalised (see app.services.auth.normalise_username), so uniqueness
+    # is case-insensitive on every database.
+    username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    # Argon2id. NULL means no password has been set, and such an account cannot
+    # sign in at all until an administrator sets one.
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    password_changed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuthSession(Base):
+    """The server's half of a sign-in. A token is only good while its row is.
+
+    A bare JWT cannot be taken back before it expires. Keeping the row lets signing
+    out, changing a password or disabling an account end a session at once.
+    """
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LoginAttempt(Base):
+    """One unsuccessful (or still undecided) password check, for throttling.
+
+    In the database rather than in memory so the limit holds across API processes
+    and restarts. The account is a keyed hash because people do type passwords into
+    the username box.
+    """
+
+    __tablename__ = "login_attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
+    account_key: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    client_address: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False, index=True
+    )
+
+
 class Video(Base):
     __tablename__ = "videos"
 
     id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
+    # RESTRICT: removing an account must never silently take its footage with it.
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
     original_filename: Mapped[str] = mapped_column(String(512), nullable=False)
     storage_path: Mapped[str] = mapped_column(String(1024), nullable=False, unique=True)
     camera_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
@@ -317,6 +388,10 @@ class LiveMonitorSession(Base):
     __tablename__ = "live_monitor_sessions"
 
     id: Mapped[uuid.UUID] = mapped_column(GUID(), primary_key=True, default=uuid.uuid4)
+    # The recording a session becomes inherits this.
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
     source_url: Mapped[str] = mapped_column(Text, nullable=False)
     source_key: Mapped[str] = mapped_column(String(64), default="coral-city", nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="queued", nullable=False)

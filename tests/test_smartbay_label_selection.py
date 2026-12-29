@@ -63,6 +63,7 @@ def stub_scan(monkeypatch, days, empty=()):
 
     monkeypatch.setattr(sel, "completed_days", lambda scan=sel.SCAN: list(days))
     monkeypatch.setattr(sel, "ledger_days", lambda scan=sel.SCAN: list(days), raising=False)
+    monkeypatch.setattr(sel, "cam1_days", lambda scan=sel.SCAN: list(days))
     monkeypatch.setattr(sel, "load_day", lambda day, scan=sel.SCAN, camera=sel.CAMERA: ({"images": pngs}, []))
     monkeypatch.setattr(sel, "describe_day", describe)
     monkeypatch.setattr(sel, "contact_sheet", lambda windows, scan, path: None)
@@ -283,7 +284,8 @@ def test_later_rounds_keep_every_day_role_and_window(monkeypatch, tmp_path, roun
 
 def test_new_windows_never_land_on_kept_expert_or_unused_days():
     days, clips, room, kept = plan_inputs()
-    roles, windows, achieved = sel.plan_round(days, clips, room, kept, touched={days[26]: "used"})
+    roles, windows, achieved, forced = sel.plan_round(days, clips, room, kept, touched={days[26]: "used"})
+    assert forced == {}
     assert list(roles) == days[24:]
     assert roles[days[30]] == "unused" and roles[days[26]] != "expert"
     assert {r: Counter(roles.values())[r] for r in sel.ROLE_PERCENT} == sel.round_role_counts(12)
@@ -300,7 +302,7 @@ def test_round_selection_is_deterministic_under_the_seed():
     days, clips, room, kept = plan_inputs()
 
     def ids(seed):
-        roles, windows, _ = sel.plan_round(days, clips, room, kept, seed)
+        roles, windows, _, _ = sel.plan_round(days, clips, room, kept, seed)
         return roles, [(w["window_id"], w.get("reserve", {}).get("window_id")) for w in windows]
 
     assert ids(3) == ids(3)
@@ -380,3 +382,76 @@ def test_scanned_days_count_only_complete_day_reports(tmp_path):
             "processed_mp4s": 3}))
     assert sel.scanned_days(CAM2, tmp_path) == ["2025-07-01"]
     assert sel.split_key(f"2025-07-01@{CAM2}") == (CAM2, "2025-07-01") and sel.split_key("2025-07-01")[0] == sel.CAMERA
+
+
+def day_report(scan, camera, day, done=True):
+    (scan / f"{camera}_{day}").mkdir(parents=True)
+    (scan / f"{camera}_{day}" / "summary.json").write_text(json.dumps({
+        "day": day, "selected_pngs": 30, "processed_pngs": 30 if done else 3, "selected_mp4s": 3, "processed_mp4s": 3}))
+
+
+def test_cam1_days_join_the_2025_ledger_and_later_years_day_reports(tmp_path):
+    ledger = tmp_path / f"{sel.CAMERA}_2025"
+    ledger.mkdir()
+    (ledger / "year_progress.csv").write_text("day,status\n2025-07-01,completed\n2025-07-02,completed\n"
+                                              "2025-07-03,pending\n")
+    (ledger / "year_state.json").write_text(json.dumps({"completed_days": ["2025-07-01", "2025-07-02"]}))
+    day_report(tmp_path, sel.CAMERA, "2025-12-01", done=True)  # A 2025 day only the ledger may add
+    day_report(tmp_path, sel.CAMERA, "2026-01-15")
+    day_report(tmp_path, sel.CAMERA, "2026-01-16", done=False)
+    day_report(tmp_path, CAM2, "2026-01-17")
+    assert sel.cam1_days(tmp_path) == ["2025-07-01", "2025-07-02", "2026-01-15"]
+    assert sel.scanned_days(CAM2, tmp_path) == ["2026-01-17"]
+
+
+def calendar(paths):
+    """A fake archive: each folder URL's index lists its two-digit children."""
+    def fetch(url):
+        children = paths[url.removeprefix(sel_root())]
+        return "".join(f'<a href="{c:02d}/">{c:02d}/</a>' for c in children)
+    return fetch
+
+
+def sel_root():
+    from scripts.smartbay_archive_scan.core import ROOT
+    return ROOT
+
+
+def test_archive_days_reads_only_the_months_in_range():
+    fetched = []
+    fetch = calendar({f"{CAM2}/2026/": [1, 2, 7], f"{CAM2}/2026/01/": [5, 31], f"{CAM2}/2026/02/": [1, 2, 3]})
+    days = sel.archive_days(CAM2, "2026-01-10", "2026-06-30", lambda url: fetched.append(url) or fetch(url))
+    assert days == ["2026-01-31", "2026-02-01", "2026-02-02", "2026-02-03"]
+    assert not any(url.endswith("/07/") for url in fetched)  # July is past the last day: never read
+
+
+def test_scan_plan_interleaves_each_cameras_days_and_skips_scanned_ones(tmp_path):
+    folders = {f"{c}/2026/": [1] for c in sel.CAMERAS} | {f"{c}/2026/01/": list(range(1, 11)) for c in sel.CAMERAS}
+    day_report(tmp_path / "scan", CAM2, "2026-01-02")
+    plan = sel.scan_plan("2026-01-01", "2026-01-31", 3, tmp_path / "out", tmp_path / "scan", fetch=calendar(folders))
+    cam1 = [(tmp_path / "out" / f"cam1-days-{i}.txt").read_text().split() for i in range(3)]
+    cam2 = [(tmp_path / "out" / f"cam2-days-{i}.txt").read_text().split() for i in range(3)]
+    assert cam1[0] == ["2026-01-01", "2026-01-04", "2026-01-07", "2026-01-10"] and sum(map(len, cam1)) == 10
+    assert "2026-01-02" not in [d for days in cam2 for d in days] and sum(map(len, cam2)) == 9
+    assert plan["cameras"][CAM2]["already_scanned"] == 1
+    assert plan["cameras"][sel.CAMERA]["missing_from_archive"][0] == "2026-01-11"
+
+
+def test_a_raised_murky_share_comes_from_strong():
+    shares = sel.evidence_shares(.25)
+    assert shares == {"strong": .45, "weak": .15, "none": .15, "murky": .25}
+    assert sel.evidence_shares() == sel.EVIDENCE_SHARE
+    assert sum(sel.quota_targets(100, shares).values()) == 100 and sel.quota_targets(100, shares)["murky"] == 25
+    with pytest.raises(ValueError):
+        sel.evidence_shares(.8)
+
+
+def test_a_cam1_forced_role_applies_in_a_later_round(monkeypatch):
+    days, clips, room, kept = plan_inputs()
+    monkeypatch.setattr(sel, "FORCED_ROLES", {})
+    free, _, _, _ = sel.plan_round(days, clips, room, kept)
+    day = next(d for d, r in free.items() if r == "train")
+    monkeypatch.setattr(sel, "FORCED_ROLES", {day: ("test", "a held-out clip")})
+    roles, windows, _, forced = sel.plan_round(days, clips, room, kept, shares=sel.evidence_shares(.25))
+    assert roles[day] == "test" and forced == {day: {"assigned": "train", "forced": "test", "reason": "a held-out clip"}}
+    assert sum(w["day"] == day for w in windows) == sel.WINDOWS_PER_DAY["test"]

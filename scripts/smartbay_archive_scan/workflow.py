@@ -28,6 +28,7 @@ from .core import (
 REPO = Path(__file__).resolve().parents[2]
 OUTPUT = REPO / "data" / "archive_scan"
 AGENT = "Aithne local dataset archive pilot/1.0"
+MP4_MAX_BYTES = 150_000_000  # A two-minute clip; 2026's largest seen are about 82 MB
 
 
 class StateSaveError(OSError):
@@ -341,7 +342,8 @@ def scan_clips(state: dict, path: Path, limit: int, seed: int, cached: dict) -> 
         temporary = path.parent / "temp" / (entry["name"] + ".part")
         capture = None
         try:
-            _download(url, state, path, target=temporary, max_bytes=80_000_000)
+            # Some late-May 2026 Cam 2 clips are about 82 MB (round 3, 2026-11-15)
+            _download(url, state, path, target=temporary, max_bytes=MP4_MAX_BYTES)
             capture = cv2.VideoCapture(str(temporary))
             if not capture.isOpened():
                 raise ValueError("MP4 decode failed")

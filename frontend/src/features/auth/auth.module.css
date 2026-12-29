@@ -1,0 +1,73 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--appbar-height);
+  padding: 0 var(--space-5);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+}
+
+.brand svg {
+  color: var(--brand-mark);
+}
+
+.centred {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 60vh;
+  padding: var(--space-6) var(--space-5);
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 340px;
+}
+
+.fields {
+  display: grid;
+  gap: var(--space-4);
+}
+
+/* The shared field shrinks to its content; a form wants full-width boxes. */
+.form > div,
+.fields > div,
+.form > div > span,
+.fields > div > span {
+  width: 100%;
+}
+
+.form button[type='submit'] {
+  height: 38px;
+}
+
+.error {
+  color: var(--status-failed);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.username {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

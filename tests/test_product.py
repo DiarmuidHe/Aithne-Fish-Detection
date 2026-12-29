@@ -10,7 +10,8 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.db.database import Base
-from app.db.models import FishDetection, FishTrack, ProcessingJob, Video
+from app.db.models import FishDetection, FishTrack, ProcessingJob, User, Video
+from app.services.auth import cookie_name, open_session
 from app.services.video_annotator import _load_annotations_by_frame
 from app.workers.processing_worker import process_job
 
@@ -85,6 +86,69 @@ def test_review_validation(client, completed):
     assert client.patch(f"/tracks/{uuid4()}/review", json={"review_state": "accepted"}).status_code == 404
     client.post(f"/videos/{video_id}/process")
     assert client.patch(endpoint, json={"review_state": "rejected"}).status_code == 409
+
+
+def test_detection_models_are_validated_and_snapshotted(client, test_settings, tmp_path):
+    test_settings.detection_models_enabled = True
+    test_settings.detection_model_root = tmp_path / "models"
+    checkpoint = test_settings.detection_model_root / "fishial" / "model.ts"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.touch()
+
+    catalog = {model["id"]: model for model in client.get("/system/detection-models").json()}
+    assert catalog["default"]["available"]
+    assert catalog["fishial"]["available"]
+    assert not catalog["smartbay-round-3"]["available"]
+    assert "checkpoint" not in catalog["fishial"]
+
+    video_id = upload(client)
+    path = f"/videos/{video_id}/process"
+    assert client.post(path, params={"model_id": "../weights.pt"}).status_code == 422
+    assert client.post(path, params={"model_id": "smartbay-round-3"}).status_code == 409
+    queued = client.post(path, params={"model_id": "fishial"})
+    assert queued.status_code == 202
+    job = queued.json()
+    assert job["configuration"]["detector_id"] == "fishial"
+    assert job["configuration"]["frame_number_offset"] == 0
+    assert job["configuration"]["model_name"] == "Fishial YOLOv12"
+    assert job["configuration"]["mock_fixture"] is None
+    assert client.post(path, params={"model_id": "fishial"}).json()["id"] == job["id"]
+    assert client.post(path, params={"model_id": "default"}).status_code == 409
+    assert client.post(path).json()["id"] == job["id"]
+
+    other_video = upload(client, "other.mp4")
+    response = client.post("/batch/process", json={
+        "video_ids": [video_id, other_video], "model_id": "fishial",
+    })
+    assert response.status_code == 200 and response.json()["succeeded"] == 2
+    other_job = response.json()["results"][1]["job_id"]
+    assert client.get(f"/jobs/{other_job}").json()["configuration"]["detector_id"] == "fishial"
+
+
+def test_megalodon_tracks_require_review(client, db_session_factory, test_settings, tmp_path, monkeypatch):
+    from app.services.viame_runner import MockVIAMERunner
+
+    test_settings.detection_models_enabled = True
+    test_settings.detection_model_root = tmp_path / "models"
+    checkpoint = test_settings.detection_model_root / "megalodon" / "mbari-megalodon-yolov8x.pt"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.touch()
+
+    def stub_runner(settings, model):
+        assert model.id == "megalodon"
+        assert settings.viame_tracker_pipeline.name == "yolo-bytetrack"
+        return MockVIAMERunner(settings)
+
+    monkeypatch.setattr("app.workers.processing_worker.ModelRunner", stub_runner)
+    video_id = upload(client)
+    job = client.post(f"/videos/{video_id}/process", params={"model_id": "megalodon"}).json()
+    process_job(UUID(job["id"]), settings=test_settings, session_factory=db_session_factory)
+    assert client.get(f"/jobs/{job['id']}").json()["status"] == "completed"
+    assert client.get(f"/videos/{video_id}/tracks").json() == []
+    tracks = client.get(f"/videos/{video_id}/tracks?accepted_only=false").json()
+    assert tracks and all(track["review_state"] == "needs-review" for track in tracks)
+    assert client.patch(f"/tracks/{tracks[0]['id']}/review", json={"review_state": "accepted"}).is_success
+    assert len(client.get(f"/videos/{video_id}/tracks").json()) == 1
 
 
 def test_exports_include_all_evidence_and_safe_provenance(client, completed, db_session_factory):
@@ -205,7 +269,11 @@ def test_concurrent_enqueue_reuses_one_active_job(tmp_path, test_settings, clien
     Base.metadata.create_all(engine)
     factory = sessionmaker(engine, expire_on_commit=False)
     with factory() as db:
-        video = Video(original_filename="race.mp4", storage_path="race.mp4", model_name="mock",
+        user = User(username="racer")
+        db.add(user)
+        db.commit()
+        client.cookies.set(cookie_name(test_settings), open_session(db, test_settings, user))
+        video = Video(owner_id=user.id, original_filename="race.mp4", storage_path="race.mp4", model_name="mock",
                       pipeline_name="mock.pipe", confidence_threshold=.6)
         db.add(video)
         db.commit()

@@ -35,31 +35,11 @@
 .meta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-3);
   flex-wrap: wrap;
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
   color: var(--ink-muted);
-}
-
-/* Marks footage this system recorded itself, rather than a file someone uploaded. */
-.badge {
-  flex: none;
-  padding: 1px 6px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: 999px;
-  font-size: var(--text-2xs);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.metaDot {
-  width: 2px;
-  height: 2px;
-  border-radius: 50%;
-  background: var(--hairline-strong);
-  flex: none;
 }
 
 .metaValue {
@@ -79,15 +59,13 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-3);
-  border-left: 3px solid var(--status-processing);
-  border-radius: 0 var(--radius-control) var(--radius-control) 0;
+  border-radius: var(--radius-control);
   background: var(--status-processing-bg);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
 }
 
 .calloutError {
-  border-left-color: var(--status-failed);
   background: var(--status-failed-bg);
 }
 

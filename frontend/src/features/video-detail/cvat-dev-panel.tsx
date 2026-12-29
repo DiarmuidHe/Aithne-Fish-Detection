@@ -24,7 +24,7 @@ function SpeciesRow({ videoId, trackId, current, regionKey }: {
     onSuccess: () => void client.invalidateQueries({ queryKey: ['cvat-region-tracks', regionKey] }),
   });
   return <div style={{ display: 'grid', gap: 5, padding: 8, border: '1px solid var(--hairline)' }}>
-    <span>CVAT track {trackId} · {current ?? 'species not reviewed'}</span>
+    <span>CVAT track {trackId}, {current ?? 'species not reviewed'}</span>
     <div style={{ display: 'flex', gap: 6 }}>
       <input aria-label={`Search species for CVAT track ${trackId}`} value={search}
         onChange={(event) => setSearch(event.target.value)} placeholder="Search Galway Bay species" />
@@ -34,7 +34,7 @@ function SpeciesRow({ videoId, trackId, current, regionKey }: {
     </div>
     {found.data?.slice(0, 8).map((entry) => <Button key={entry.species} size="small"
       disabled={save.isPending} onClick={() => save.mutate(entry.species)}>
-      {entry.common_name ?? entry.species} · {entry.species}
+      {entry.common_name ?? entry.species}, {entry.species}
     </Button>)}
     {save.error ? <span role="alert">{String(save.error)}</span> : null}
   </div>;
@@ -67,10 +67,10 @@ function ReviewItem({ videoId, proposed, completed }: {
   });
   return <div style={{ borderTop: '1px solid var(--hairline)', padding: 'var(--space-2) 0',
     display: 'grid', gap: 6 }}>
-    <strong>{proposed.kind === 'frame' ? 'Frame' : 'Track window'} ·
+    <strong>{proposed.kind === 'frame' ? 'Frame' : 'Track window'},
       {' '}{proposed.start_seconds.toFixed(1)}–{proposed.end_seconds.toFixed(1)} s</strong>
     <span className="note">Source frames {proposed.start_frame}–{proposed.end_frame}
-      {completed ? ' · certified' : ' · awaiting review'}</span>
+      {completed ? ', certified' : ', awaiting review'}</span>
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
       <Button size="small" onClick={() => setShowTracks((value) => !value)}>
         {showTracks ? 'Hide tracks' : 'Review species'}
@@ -127,7 +127,7 @@ export function CvatDevPanel({ videoId }: { videoId: string }) {
   const state = sync.data;
   return <div style={{ display: 'grid', gap: 'var(--space-2)', padding: 'var(--space-3)',
     border: '1px solid var(--hairline)', borderRadius: 'var(--radius-panel)' }}>
-    <strong>Development · CVAT review</strong>
+    <strong>Development: CVAT review</strong>
     <span className="note">
       {state?.status === 'review' ? 'VIAME suggestions are ready for human correction.'
         : state?.status === 'ready' ? 'Video uploaded. Start VIAME processing to add suggestions.'
@@ -147,7 +147,7 @@ export function CvatDevPanel({ videoId }: { videoId: string }) {
         </Button> : null}
     </div>
     {review.data ? <div style={{ display: 'grid', gap: 6 }}>
-      <strong>30 minute review queue · {review.data.used_minutes.toFixed(1)} minutes recorded</strong>
+      <strong>30 minute review queue, {review.data.used_minutes.toFixed(1)} minutes recorded</strong>
       <span className="note">Correct every fish box in CVAT first, including empty frames.
         Check IDs and species across each full track window. Only completed regions become
         training truth; other VIAME suggestions remain unreviewed.</span>

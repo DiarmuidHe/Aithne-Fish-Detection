@@ -6,14 +6,17 @@ from pathlib import Path
 from typing import Any
 
 from app.config import Settings
+from app.services.detection_models import DEFAULT_MODEL_ID, DetectionModel
 
 CONFIGURATION_SCHEMA_VERSION = 1
 
 
-def capture_processing_configuration(settings: Settings) -> dict[str, Any]:
+def capture_processing_configuration(
+    settings: Settings, model: DetectionModel | None = None,
+) -> dict[str, Any]:
     """Return the immutable, safe-to-display settings that affect a processing run."""
 
-    return {
+    configuration = {
         "schema_version": CONFIGURATION_SCHEMA_VERSION,
         "worker_mode": settings.effective_deployment_mode,
         "pipeline": str(settings.viame_tracker_pipeline),
@@ -35,6 +38,25 @@ def capture_processing_configuration(settings: Settings) -> dict[str, Any]:
             settings.viame_run_command.encode("utf-8")
         ).hexdigest(),
     }
+    if model is not None and model.id != DEFAULT_MODEL_ID:
+        configuration.update(
+            detector_id=model.id,
+            pipeline=str(model.pipeline),
+            model_name=model.label,
+            model_version=model.sha256,
+        )
+        if model.checkpoint is not None:
+            configuration.update(
+                detector_score_threshold=model.threshold,
+                tracker_high_threshold=model.threshold,
+                tracker_low_threshold=model.threshold / 2,
+                tracker_new_track_threshold=model.threshold,
+                frame_number_offset=0,
+                viame_version=None,
+                mock_fixture=None,
+                run_command_sha256=None,
+            )
+    return configuration
 
 
 def serialize_processing_configuration(configuration: dict[str, Any]) -> str:

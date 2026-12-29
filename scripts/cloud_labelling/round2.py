@@ -14,12 +14,19 @@ merge their labels with round 1's on the PC, then train on one instance. Runbook
   videos stay on the instances.
 - ``training-bundle``: the code, the merged round and round 1's journal (for its frozen validation
   days), for the training instance, which restores every window from the public archive.
+- ``base-bundle`` (round 3 on): the code and ``round-<n>/scan``'s days files, for the base instance
+  that becomes the round's image and scans the new days (``run_scan_days.sh``).
 - ``round1-bundle``: round 1's labels alone, for when one instance labels everything and then
   merges and trains by itself (``run_round2.sh after-label``), with no PC step in between.
 - ``split`` (on that instance, while it labels): hand the end of its workers' lists to new
   instances (``split/instance-<i>.csv``, run with ``AITHNE_TO_LABEL``), marked in its journal so its
   workers skip them. ``relay_shards.sh`` copies the new instances' results to it, and
   ``after-label`` with ``AITHNE_EXTRA_SHARDS`` merges them, dropping the marks.
+
+Later rounds (round 3, 2026-11-15) run the same stages with ``--round N``: the previous round is
+then ``round-<N-1>-train`` (merged and trained on an instance, then copied back), at the same path on
+the instance, and ``previous-bundle --with-student`` carries its labels and its student, for the
+baseline. ``--training-hours`` sets the merged round's training budget.
 
 Labels are SAM 3's unreviewed suggestions, never ground truth. Nothing here uses the network.
 """
@@ -36,10 +43,28 @@ from pathlib import Path
 from scripts.cloud_labelling import package_base_image, package_hard_negatives
 from scripts.cloud_labelling.round_checks import check
 
-ROUND1 = Path("data/outputs/smartbay-rounds/round-1/cloud")  # Round 1 as copied back to the PC
-ROUND2 = Path("data/outputs/smartbay-rounds/round-2")
+ROUNDS = Path("data/outputs/smartbay-rounds")
+ROUND1 = ROUNDS / "round-1" / "cloud"  # Round 1 as copied back to the PC
+ROUND2 = ROUNDS / "round-2"
 INSTANCE_ROUND1 = "data/outputs/smartbay-rounds/round-1"
 INSTANCE_ROUND2 = "data/outputs/smartbay-rounds/round-2"
+
+
+def round_root(number: int) -> Path:
+    """A round's folder, at the same relative path on the PC and on an instance."""
+    return ROUNDS / f"round-{number}"
+
+
+def previous_round(number: int) -> Path:
+    """The PC's copy of the round before ``number``: round 1's ``cloud`` folder for round 2; from
+    round 3 on, the round before's merged and trained ``round-<n>-train``."""
+    return ROUND1 if number == 2 else ROUNDS / f"round-{number - 1}-train"
+
+
+def instance_path(previous: Path) -> str:
+    """Where a previous round sits on an instance: round 1's ``round-1/cloud`` at ``round-1``, a
+    merged round at its own path."""
+    return (previous.parent if previous.name == "cloud" else previous).as_posix()
 SELECTION_FILES = ("to_label.csv", "manifest.csv", "day_roles.json", "summary.json")
 # Round 1's settings every labeller must use, copied from its journal before any window is labelled;
 # its exclusion rules join them at the merge, so round 2's windows are judged by the same rules.
@@ -80,31 +105,33 @@ def write_json(path: Path, value: dict) -> None:
 
 # --------------------------------------------------------------- labelling --
 
-def seed_journal(round1_journal: dict, selection: Path, shards: int = 4) -> dict:
+def seed_journal(round1_journal: dict, selection: Path, shards: int = 4,
+                 previous_instance: str = INSTANCE_ROUND1) -> dict:
     """A labeller's starting journal: round 1's labelling decisions, and a SAM 3 budget for its
     share of the windows when ``shards`` instances split them."""
     with (selection / "to_label.csv").open(newline="", encoding="utf-8") as stream:
         budgets = labeller_budgets(sum(1 for _ in csv.DictReader(stream)), shards)
     decisions = {name: round1_journal["decisions"][name] for name in COPIED_DECISIONS}
     now = datetime.now(UTC).isoformat()
-    decisions["journal_seed"] = {"copied": list(COPIED_DECISIONS), "from": f"{INSTANCE_ROUND1}/journal.json",
+    decisions["journal_seed"] = {"copied": list(COPIED_DECISIONS), "from": f"{previous_instance}/journal.json",
                                  "to_label_sha256": sha256_of(selection / "to_label.csv"), "shards": shards,
                                  "budgets_seconds": budgets, "decided_utc": now}
     return {"schema_version": 1, "created_utc": now, "budgets_seconds": budgets, "entries": {},
             "decisions": decisions}
 
 
-def labelling_bundle(selection: Path, output: Path, round1: Path = ROUND1, shards: int = 4) -> dict:
-    """The code, the selection and the seeded journal, at the instance's round 2 paths."""
+def labelling_bundle(selection: Path, output: Path, round1: Path = ROUND1, shards: int = 4, *,
+                     instance_root: str = INSTANCE_ROUND2, previous_instance: str = INSTANCE_ROUND1) -> dict:
+    """The code, the selection and the seeded journal, at the instance's round paths."""
     missing = [name for name in SELECTION_FILES if not (selection / name).is_file()]
     if missing:
         raise SystemExit(f"{selection} lacks {missing}: run the round 2 selection first")
     journal = output.with_name("journal-seed.json")
-    seed = seed_journal(read_json(round1 / "journal.json"), selection, shards)
+    seed = seed_journal(read_json(round1 / "journal.json"), selection, shards, previous_instance)
     write_json(journal, seed)
     files = package_base_image.contents(Path(".")) | {
-        f"{INSTANCE_ROUND2}/selection/{name}": selection / name for name in SELECTION_FILES} | {
-        f"{INSTANCE_ROUND2}/journal.json": journal}
+        f"{instance_root}/selection/{name}": selection / name for name in SELECTION_FILES} | {
+        f"{instance_root}/journal.json": journal}
     with (selection / "to_label.csv").open(newline="", encoding="utf-8") as stream:
         windows = sum(1 for _ in csv.DictReader(stream))
     return package_hard_negatives.build(Path("."), Path("."), output, files=files) | {
@@ -206,13 +233,16 @@ def copy_file(source: Path, target: Path, origin: dict[Path, str], name: str) ->
     origin[target] = name
 
 
-def merge(selection: Path, shards: list[Path], out: Path, round1: Path = ROUND1) -> dict:
-    """Round 1's labelled windows and every shard's, with their journal steps, into ``out``."""
+def merge(selection: Path, shards: list[Path], out: Path, round1: Path = ROUND1, *, round_number: int = 2,
+          training_hours: float | None = None) -> dict:
+    """The previous round's labelled windows (``round1``) and every shard's, with their journal
+    steps, into ``out``, with ``training_hours`` of training budget (default 6)."""
     if out.exists() and any(out.iterdir()):
         raise SystemExit(f"{out} is not empty; merge into a new folder")
     origin: dict[Path, str] = {}
     entries, step_source, sources = {}, {}, {}
-    for name, root in [("round-1", round1), *((f"shard-{i}", s) for i, s in enumerate(shards))]:
+    previous = f"round-{round_number - 1}"
+    for name, root in [(previous, round1), *((f"shard-{i}", s) for i, s in enumerate(shards))]:
         journal = read_json(root / "journal.json")
         # A window's own steps only: round 1's student, restore and probe steps stay behind, as do a
         # split's placeholders (the instance the window was handed to holds its real steps)
@@ -229,25 +259,26 @@ def merge(selection: Path, shards: list[Path], out: Path, round1: Path = ROUND1)
                     copy_file(source, out / "videos" / window / relative, origin, name)
         for record in sorted((root / "windows").glob("*.json")) if (root / "windows").exists() else []:
             copy_file(record, out / "windows" / record.name, origin, name)
-        for events in sorted((root / "run_windows").glob("worker-*.jsonl")) if name != "round-1" else []:
+        for events in sorted((root / "run_windows").glob("worker-*.jsonl")) if name != previous else []:
             copy_file(events, out / "run_windows" / f"{name}-{events.name}", origin, name)
         sources[name] = {"root": root.as_posix(), "windows": len(windows), "journal_steps": len(steps)}
     first = read_json(round1 / "journal.json")
     decisions = {k: first["decisions"][k] for k in MERGE_DECISIONS if k in first["decisions"]}
-    decisions["round_2_merge"] = {"sources": sources, "decided_utc": datetime.now(UTC).isoformat()}
+    merged = f"round_{round_number}_merge"
+    decisions[merged] = {"sources": sources, "decided_utc": datetime.now(UTC).isoformat()}
+    training = TRAINING_BUDGET_SECONDS if training_hours is None else round(training_hours * 3600)
     write_json(out / "journal.json", {"schema_version": 1, "created_utc": datetime.now(UTC).isoformat(),
-                                      "budgets_seconds": {"sam3_gpu": 0, "training": TRAINING_BUDGET_SECONDS,
-                                                          "viame": 0},
+                                      "budgets_seconds": {"sam3_gpu": 0, "training": training, "viame": 0},
                                       "entries": entries, "decisions": decisions})
     target = out / "selection"
     for name in SELECTION_FILES:
         copy_file(selection / name, target / name, origin, "selection")
     # Training reads every window of the round, not just those this round labelled
-    (target / "to_label.csv").replace(target / "labelled_in_round_2.csv")
+    (target / "to_label.csv").replace(target / f"labelled_in_round_{round_number}.csv")
     shutil.copyfile(target / "manifest.csv", target / "to_label.csv")
     report = check(out, target / "to_label.csv", sheets=False)
     unlabelled = [w["window_id"] for w in report["per_window"] if w["labelled_as"] is None]
-    summary = {"out": out.as_posix(), "sources": decisions["round_2_merge"]["sources"], "windows": report["windows"],
+    summary = {"out": out.as_posix(), "sources": decisions[merged]["sources"], "windows": report["windows"],
                "labelled": report["labelled"], "kept": report["kept"], "excluded": report["excluded"],
                "exclusion_reasons": report["exclusion_reasons"], "unlabelled": unlabelled[:20],
                "unlabelled_count": len(unlabelled)}
@@ -257,8 +288,9 @@ def merge(selection: Path, shards: list[Path], out: Path, round1: Path = ROUND1)
 
 # ---------------------------------------------------------------- training --
 
-def training_files(out: Path, round1: Path = ROUND1) -> dict[str, Path]:
-    """The code, the merged round at the instance's round 2 path and round 1's journal."""
+def training_files(out: Path, round1: Path = ROUND1, *, instance_root: str = INSTANCE_ROUND2,
+                   previous_instance: str = INSTANCE_ROUND1) -> dict[str, Path]:
+    """The code, the merged round at the instance's round path and the previous round's journal."""
     files = package_base_image.contents(Path("."))
     for path in sorted(out.rglob("*")):
         relative = path.relative_to(out).as_posix()
@@ -266,65 +298,106 @@ def training_files(out: Path, round1: Path = ROUND1) -> dict[str, Path]:
             continue
         if relative.startswith("videos/"):
             if relative.split("/", 2)[2] in TRAINING_WINDOW_FILES:
-                files[f"{INSTANCE_ROUND2}/{relative}"] = path
+                files[f"{instance_root}/{relative}"] = path
         elif path.suffix in (".json", ".jsonl", ".csv", ".sha256"):
-            files[f"{INSTANCE_ROUND2}/{relative}"] = path
-    files[f"{INSTANCE_ROUND1}/journal.json"] = round1 / "journal.json"
+            files[f"{instance_root}/{relative}"] = path
+    files[f"{previous_instance}/journal.json"] = round1 / "journal.json"
     for needed in ("journal.json", "checks/quality_report.json", "selection/to_label.csv", "selection/day_roles.json"):
-        if f"{INSTANCE_ROUND2}/{needed}" not in files:
+        if f"{instance_root}/{needed}" not in files:
             raise SystemExit(f"{out} lacks {needed}: run merge first")
     return files
 
 
-def training_bundle(out: Path, output: Path, round1: Path = ROUND1) -> dict:
-    return package_hard_negatives.build(Path("."), Path("."), output, files=training_files(out, round1))
+def training_bundle(out: Path, output: Path, round1: Path = ROUND1, **paths) -> dict:
+    return package_hard_negatives.build(Path("."), Path("."), output, files=training_files(out, round1, **paths))
 
 
-def round1_files(round1: Path = ROUND1) -> dict[str, Path]:
-    """Round 1's labels at the instance's round 1 path, for a merge on the instance itself: its
-    journal, each window's files that training reads and the window records."""
-    files = {f"{INSTANCE_ROUND1}/journal.json": round1 / "journal.json"}
+def student_checkpoint(previous: Path) -> tuple[str, Path]:
+    """The previous round's student: its instance path, as its journal recorded it, and the
+    copy here, at the same place under ``previous`` (as ``student_detector.local_checkpoint``
+    finds it), checked by size and SHA256."""
+    checkpoint = read_json(previous / "journal.json")["decisions"]["student_model"]["checkpoint"]
+    recorded = Path(checkpoint["path"])
+    local = previous.joinpath(*recorded.parts[recorded.parts.index("models"):])
+    if not local.is_file() or local.stat().st_size != checkpoint["bytes"] or sha256_of(local) != checkpoint["sha256"]:
+        raise SystemExit(f"{local} is missing or is not the student {previous / 'journal.json'} records")
+    return recorded.as_posix(), local
+
+
+def base_files(root: Path) -> dict[str, Path]:
+    """The code and the round's scan days files (``smartbay_label_selection --scan-plan``)."""
+    scan = sorted(p for p in (root / "scan").glob("*") if p.suffix in (".txt", ".json"))
+    if not any(p.suffix == ".txt" for p in scan):
+        raise SystemExit(f"no days files in {root / 'scan'}: run smartbay_label_selection --scan-plan first")
+    return package_base_image.contents(Path(".")) | {f"{root.as_posix()}/scan/{p.name}": p for p in scan}
+
+
+def round1_files(round1: Path = ROUND1, instance: str = INSTANCE_ROUND1, student: bool = False) -> dict[str, Path]:
+    """The previous round's labels at its instance path, for a merge on the instance itself: its
+    journal, each window's files that training reads and the window records; with ``student``,
+    also its trained student, for the baseline (``student_detector round-baseline``)."""
+    files = {f"{instance}/journal.json": round1 / "journal.json"}
     for path in sorted((round1 / "videos").rglob("*")):
         relative = path.relative_to(round1).as_posix()
         if path.is_file() and relative.split("/", 2)[2] in TRAINING_WINDOW_FILES:
-            files[f"{INSTANCE_ROUND1}/{relative}"] = path
+            files[f"{instance}/{relative}"] = path
     for path in sorted((round1 / "windows").iterdir()):
         if path.suffix in (".json", ".sha256"):
-            files[f"{INSTANCE_ROUND1}/windows/{path.name}"] = path
+            files[f"{instance}/windows/{path.name}"] = path
+    if student:
+        recorded, local = student_checkpoint(round1)
+        files[recorded] = local
     return files
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=["labelling-bundle", "merge", "training-bundle", "round1-bundle", "split"])
-    parser.add_argument("--root", type=Path, default=ROUND2, help="split: the running labeller's round folder")
+    parser.add_argument("stage", choices=["base-bundle", "labelling-bundle", "merge", "training-bundle",
+                                          "previous-bundle", "round1-bundle", "split"])
+    parser.add_argument("--round", type=int, default=2, help="The round (default 2); its folder is round-<n>")
+    parser.add_argument("--root", type=Path, help="split: the running labeller's round folder (default round-<n>)")
     parser.add_argument("--instances", type=int, default=3, help="split: how many new instances take windows")
     parser.add_argument("--head-start", type=int, default=1,
                         help="split: extra rows each running worker keeps while the new instances start")
     parser.add_argument("--dry-run", action="store_true", help="split: show the split, change nothing")
     parser.add_argument("--output", type=Path, help="labelling-bundle: the bundle's path")
-    parser.add_argument("--selection", type=Path, default=ROUND2 / "selection")
+    parser.add_argument("--selection", type=Path, help="Default round-<n>/selection")
     parser.add_argument("--shard", type=Path, action="append", default=[],
-                        help="merge: a labeller's round 2 folder as copied back (repeatable, in shard order)")
-    parser.add_argument("--out", type=Path, default=ROUND2 / "cloud", help="merge, training-bundle: the merged round")
-    parser.add_argument("--round1", type=Path, default=ROUND1)
+                        help="merge: a labeller's round folder as copied back (repeatable, in shard order)")
+    parser.add_argument("--out", type=Path, help="merge, training-bundle: the merged round (default round-<n>/cloud)")
+    parser.add_argument("--previous", "--round1", dest="previous", type=Path,
+                        help="The previous round's labels (default round-1/cloud for round 2, else round-<n-1>-train)")
     parser.add_argument("--shards", type=int, default=4, help="labelling-bundle: how many instances split the windows")
+    parser.add_argument("--training-hours", type=float, help="merge: the training budget (default 6)")
+    parser.add_argument("--with-student", action="store_true",
+                        help="previous-bundle: also carry the previous round's student, for the baseline")
     args = parser.parse_args()
-    upload = ROUND2 / "upload"
-    if args.stage == "labelling-bundle":
-        result = labelling_bundle(args.selection, args.output or upload / "aithne-round2-labelling.tgz", args.round1,
-                                  args.shards)
+    root = round_root(args.round)
+    previous = args.previous or previous_round(args.round)
+    paths = {"instance_root": root.as_posix(), "previous_instance": instance_path(previous)}
+    selection = args.selection or root / "selection"
+    upload = root / "upload"
+    if args.stage == "base-bundle":
+        output = args.output or upload / f"aithne-round{args.round}-base.tgz"
+        result = package_hard_negatives.build(Path("."), Path("."), output, files=base_files(root))
+    elif args.stage == "labelling-bundle":
+        result = labelling_bundle(selection, args.output or upload / f"aithne-round{args.round}-labelling.tgz",
+                                  previous, args.shards, **paths)
     elif args.stage == "split":
-        result = split_remaining(args.root, args.instances, head_start=args.head_start, dry_run=args.dry_run)
+        result = split_remaining(args.root or root, args.instances, head_start=args.head_start, dry_run=args.dry_run)
     elif args.stage == "merge":
         if not args.shard:
             parser.error("merge needs every labeller's folder as --shard")
-        result = merge(args.selection, args.shard, args.out, args.round1)
-    elif args.stage == "round1-bundle":
-        result = package_hard_negatives.build(Path("."), Path("."), upload / "aithne-round1-labels.tgz",
-                                              files=round1_files(args.round1))
+        result = merge(selection, args.shard, args.out or root / "cloud", previous, round_number=args.round,
+                       training_hours=args.training_hours)
+    elif args.stage in ("previous-bundle", "round1-bundle"):
+        name = "aithne-round1-labels.tgz" if args.round == 2 else f"aithne-round{args.round - 1}-labels.tgz"
+        result = package_hard_negatives.build(Path("."), Path("."), args.output or upload / name,
+                                              files=round1_files(previous, paths["previous_instance"],
+                                                                 args.with_student))
     else:
-        result = training_bundle(args.out, upload / "aithne-round2-training.tgz", args.round1)
+        result = training_bundle(args.out or root / "cloud", upload / f"aithne-round{args.round}-training.tgz",
+                                 previous, **paths)
     print(json.dumps(result, indent=2))
 
 

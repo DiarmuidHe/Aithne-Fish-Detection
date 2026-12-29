@@ -5,19 +5,23 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from app.api import analytics, batch, cvat, exports, jobs, live, species, system, tracks, videos
+from app.api import analytics, auth, batch, cvat, exports, jobs, live, species, system, tracks, videos
+from app.api.deps import require_user
 from app.config import Settings, get_settings
 from app.db.database import init_db
+from app.security import SecurityMiddleware
+from app.services.auth import check_deployment
 
 # Paths the API owns. The single-page app is served for everything else, so an
 # unknown path under one of these is a 404 rather than a page of HTML.
 API_PREFIXES = frozenset(
     {
-        "videos", "jobs", "tracks", "system", "batch", "exports", "analytics", "live",
+        "auth", "videos", "jobs", "tracks", "system", "batch", "exports", "analytics", "live",
         "species", "cvat",
         "health", "static", "legacy", "docs", "redoc", "openapi.json",
     }
@@ -49,6 +53,7 @@ def configure_logging() -> None:
 async def lifespan(app: FastAPI):
     configure_logging()
     settings = get_settings()
+    check_deployment(settings)
     settings.upload_root.mkdir(parents=True, exist_ok=True)
     settings.job_root.mkdir(parents=True, exist_ok=True)
     settings.output_root.mkdir(parents=True, exist_ok=True)
@@ -60,7 +65,10 @@ async def lifespan(app: FastAPI):
 APP_ROOT = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=APP_ROOT / "templates")
 
-app = FastAPI(title=get_settings().app_name, version="0.2.0", lifespan=lifespan)
+# The generated docs are replaced by the signed-in, non-production ones below.
+app = FastAPI(title=get_settings().app_name, version="0.2.0", lifespan=lifespan,
+              docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(SecurityMiddleware)
 
 
 def _dist(settings: Settings) -> Path:
@@ -90,16 +98,11 @@ def spa_asset(asset_path: str, settings: Settings = Depends(get_settings)) -> Fi
 
 # Registered after the route above so /static/app never reaches this mount.
 app.mount("/static", StaticFiles(directory=APP_ROOT / "static"), name="static")
-app.include_router(videos.router)
-app.include_router(jobs.router)
-app.include_router(tracks.router)
-app.include_router(system.router)
-app.include_router(batch.router)
-app.include_router(exports.router)
-app.include_router(analytics.router)
-app.include_router(live.router)
-app.include_router(species.router)
-app.include_router(cvat.router)
+app.include_router(auth.router)
+# Required here as well as by each endpoint's own session, so an endpoint that needs
+# no database is closed too.
+for feature in (videos, jobs, tracks, system, batch, exports, analytics, live, species, cvat):
+    app.include_router(feature.router, dependencies=[Depends(require_user)])
 
 
 @app.get("/health")
@@ -107,7 +110,25 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.get("/legacy", response_class=HTMLResponse, include_in_schema=False)
+def _development_only(settings: Settings = Depends(get_settings)) -> None:
+    if settings.is_production:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+
+
+@app.get("/openapi.json", include_in_schema=False,
+         dependencies=[Depends(_development_only), Depends(require_user)])
+def openapi_schema() -> dict:
+    return app.openapi()
+
+
+@app.get("/docs", response_class=HTMLResponse, include_in_schema=False,
+         dependencies=[Depends(_development_only), Depends(require_user)])
+def api_docs() -> HTMLResponse:
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=app.title)
+
+
+@app.get("/legacy", response_class=HTMLResponse, include_in_schema=False,
+         dependencies=[Depends(require_user)])
 def legacy_dashboard(request: Request):
     """The previous server-rendered dashboard, kept until parity is signed off."""
 

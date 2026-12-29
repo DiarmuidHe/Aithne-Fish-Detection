@@ -83,9 +83,15 @@ TOUCHED_DAYS = {"2025-07-17": "Cam 2's video of this date trained the RF-DETR st
 CAMERAS = {CAMERA: {"clip_frames": 1680, "fps": 15000 / 1001},
            "SmartBayCam2": {"clip_frames": 1440, "fps": 12.5}}
 # Cam 2's 2025-07-17 is the PC's one SAM 3-labelled clip from a camera round 1 never saw
-# (upload 85ea19d4): held out, so it stays an unseen day once Cam 2 trains.
+# (upload 85ea19d4): held out, so it stays an unseen day once Cam 2 trains. Cam 1's 2026-03-02
+# is the PC's SAM 3-labelled 2026 clip (round 3, 2026-11-15): round 2's student scored 0.53 on
+# it, so it stays unseen to compare round 3's against.
 FORCED_ROLES = {"2025-07-17@SmartBayCam2": ("test", ("the PC's SAM 3-labelled Cam 2 clip (upload 85ea19d4) is from "
-                                                     "this day; it trained the smoke-test student, never round 2's"))}
+                                                     "this day; it trained the smoke-test student, never round 2's")),
+                "2026-03-02": ("test", ("the PC's SAM 3-labelled 2026 Cam 1 clip (SmartBayCam1_2026-03-02_1253) is "
+                                        "from this day; round 2's student is compared on it"))}
+# Cam 1's 2025 days come from its year ledger; any other year's from each day's own report
+LEDGER_YEAR = 2025
 # Estimate inputs; Part 3 replaces the speed with one measured on the A10G.
 ASSUMED_FPS = 2.5           # SAM 3 detector, FP16, 1008 px, on this laptop
 LOAD_SECONDS = 17           # SAM 3 load per window (16-18 s on this laptop)
@@ -129,23 +135,30 @@ def window_frames(camera: str = CAMERA) -> int:
 # ---------------------------------------------------------------- the scan --
 
 def completed_days(scan: Path = SCAN) -> list[str]:
-    with (scan / f"{CAMERA}_2025" / "year_progress.csv").open(encoding="utf-8") as stream:
+    with (scan / f"{CAMERA}_{LEDGER_YEAR}" / "year_progress.csv").open(encoding="utf-8") as stream:
         return sorted(row["day"] for row in csv.DictReader(stream) if row["status"] == "completed")
 
 
 def ledger_days(scan: Path = SCAN) -> list[str]:
     """Days both ledger files call completed, so a pull caught between writing the two can't
     add the day in progress."""
-    state = json.loads((scan / f"{CAMERA}_2025" / "year_state.json").read_text(encoding="utf-8"))
+    state = json.loads((scan / f"{CAMERA}_{LEDGER_YEAR}" / "year_state.json").read_text(encoding="utf-8"))
     return sorted(set(completed_days(scan)) & set(state["completed_days"]))
 
 
+def cam1_days(scan: Path = SCAN) -> list[str]:
+    """Cam 1's completed days for a later round: the 2025 year ledger's, and every other year's
+    from its own day report, as 2026's were scanned one day at a time (round 3)."""
+    later = [d for d in scanned_days(CAMERA, scan) if not d.startswith(f"{LEDGER_YEAR}-")]
+    return sorted(set(ledger_days(scan)) | set(later))
+
+
 def scanned_days(camera: str, scan: Path = SCAN) -> list[str]:
-    """Another camera's days, from each day's own report rather than a year ledger: Cam 2's
-    were scanned as a sample and then one day at a time. A day counts when every PNG and MP4
-    it selected was processed."""
+    """A camera's days, of any year, from each day's own report rather than a year ledger:
+    Cam 2's were scanned as a sample and then one day at a time, as were both cameras' 2026
+    days. A day counts when every PNG and MP4 it selected was processed."""
     days = []
-    for path in sorted(scan.glob(f"{camera}_2025-*/summary.json")):
+    for path in sorted(scan.glob(f"{camera}_????-??-??/summary.json")):
         summary = json.loads(path.read_text(encoding="utf-8"))
         if (summary.get("processed_pngs") == summary.get("selected_pngs")
                 and summary.get("processed_mp4s") == summary.get("selected_mp4s")):
@@ -164,6 +177,70 @@ def pick_scan_days(camera: str, count: int, scan: Path = SCAN, seed: int = SEED)
         return left
     rng = random.Random(seed)
     return [rng.choice(left[i * len(left) // count:(i + 1) * len(left) // count]) for i in range(count)]
+
+
+def fetch_index(url: str) -> str:
+    """One archive folder index (the only network read in this module, for ``--scan-plan``)."""
+    from urllib.request import Request, urlopen
+
+    from scripts.smartbay_archive_scan.workflow import AGENT
+
+    with urlopen(Request(url, headers={"User-Agent": AGENT}), timeout=60) as response:
+        return response.read(1_000_000).decode("utf-8")
+
+
+def archive_days(camera: str, first: str, last: str, fetch=fetch_index) -> list[str]:
+    """Every day the public archive lists for ``camera`` from ``first`` to ``last``, read from
+    its year and month folder indexes."""
+    from scripts.smartbay_archive_scan.core import parse_calendar_index, year_url
+
+    start, end = date.fromisoformat(first), date.fromisoformat(last)
+    days = []
+    for year in range(start.year, end.year + 1):
+        root = year_url(camera, year)
+        for month in parse_calendar_index(fetch(root), camera, year):
+            if date(year, month, 1) > end or (date(year, month, 1) + timedelta(days=31)).replace(day=1) <= start:
+                continue
+            days += [d for d in parse_calendar_index(fetch(f"{root}{month:02d}/"), camera, year, month)
+                     if first <= d <= last]
+    return sorted(days)
+
+
+def scan_plan(first: str, last: str, instances: int, out: Path, scan: Path = SCAN,
+              cameras: tuple[str, ...] = tuple(CAMERAS), fetch=fetch_index) -> dict:
+    """Days files for scanning ``first`` to ``last`` of each camera on ``instances`` instances
+    (round 3, 2026-11-15): ``<out>/cam<n>-days-<i>.txt``, interleaved so each instance gets
+    every month. Days whose scan already completed here are left out, so a plan made after a
+    partial pull scans only what is missing."""
+    out.mkdir(parents=True, exist_ok=True)
+    plan = {"first": first, "last": last, "instances": instances, "decided_utc": datetime.now(UTC).isoformat(),
+            "cameras": {}}
+    for camera in cameras:
+        listed = archive_days(camera, first, last, fetch)
+        done = set(scanned_days(camera, scan))
+        left = [d for d in listed if d not in done]
+        number = camera.removeprefix("SmartBayCam")
+        files = {}
+        for i in range(instances):
+            path = out / f"cam{number}-days-{i}.txt"
+            path.write_text("".join(f"{d}\n" for d in left[i::instances]), encoding="utf-8", newline="\n")
+            files[str(i)] = {"file": path.as_posix(), "days": len(left[i::instances])}
+        months = Counter(d[:7] for d in listed)
+        plan["cameras"][camera] = {"archive_days": len(listed), "already_scanned": len(listed) - len(left),
+                                   "to_scan": len(left), "by_month": dict(sorted(months.items())),
+                                   "missing_from_archive": missing_days(listed, first, last), "files": files}
+    (out / "scan_plan.json").write_text(json.dumps(plan, indent=2), encoding="utf-8")
+    return plan
+
+
+def missing_days(days: list[str], first: str, last: str) -> list[str]:
+    """Dates from ``first`` to ``last`` the archive has no folder for."""
+    have, day, missing = set(days), date.fromisoformat(first), []
+    while day <= date.fromisoformat(last):
+        if day.isoformat() not in have:
+            missing.append(day.isoformat())
+        day += timedelta(days=1)
+    return missing
 
 
 def load_day(day: str, scan: Path = SCAN, camera: str = CAMERA) -> tuple[dict, list[dict]]:
@@ -334,16 +411,29 @@ def place(rng: random.Random, clip_frames: int = CLIP_FRAMES, count: int = WINDO
     return rng.randint(0, clip_frames - count)
 
 
-def quota_targets(total: int) -> dict[str, int]:
+def evidence_shares(murky: float | None = None) -> dict[str, float]:
+    """``EVIDENCE_SHARE``, or with murky raised to ``murky`` and strong lowered to match: a round
+    that wants more murky water (round 3, 2026-11-15: 0.25) takes it from the largest share,
+    which also fills any slot a scarce stratum leaves."""
+    if murky is None:
+        return dict(EVIDENCE_SHARE)
+    strong = EVIDENCE_SHARE["strong"] - (murky - EVIDENCE_SHARE["murky"])
+    if not 0 <= murky <= 1 or strong < 0:
+        raise ValueError(f"a murky share of {murky} leaves strong at {strong:.2f}")
+    return EVIDENCE_SHARE | {"strong": round(strong, 6), "murky": murky}
+
+
+def quota_targets(total: int, shares: dict[str, float] = EVIDENCE_SHARE) -> dict[str, int]:
     """Evidence shares as whole windows (largest remainder; ties go to the order above)."""
-    exact = {k: total * v for k, v in EVIDENCE_SHARE.items()}
+    exact = {k: total * v for k, v in shares.items()}
     targets = {k: math.floor(v) for k, v in exact.items()}
     for k in sorted(exact, key=lambda k: -(exact[k] - targets[k]))[:total - sum(targets.values())]:
         targets[k] += 1
     return targets
 
 
-def choose_windows(clips: list[dict], roles: dict[str, str], seed: int = SEED) -> tuple[list[dict], dict]:
+def choose_windows(clips: list[dict], roles: dict[str, str], seed: int = SEED,
+                   shares: dict[str, float] = EVIDENCE_SHARE) -> tuple[list[dict], dict]:
     """Fill the evidence quotas, scarcest stratum first, one window at a time: the day with
     the fewest windows of that stratum so far, then the role (training or test) furthest
     below its share of the stratum, then the clip that most reduces the light and hour
@@ -356,7 +446,7 @@ def choose_windows(clips: list[dict], roles: dict[str, str], seed: int = SEED) -
     total = sum(slots.values())
     role_share = {r: sum(n for d, n in slots.items() if roles[d] == r) / total for r in WINDOWS_PER_DAY}
     pool = [c for c in clips if c["evidence"] and c["day"] in slots]
-    targets = quota_targets(total)
+    targets = quota_targets(total, shares)
     light_min, hour_min = math.ceil(LIGHT_MIN * total), math.ceil(HOUR_MIN * total)
     hours_with_footage = {c["hour_bin"] for c in pool}
     counts = {k: Counter() for k in ("light", "hour", "clarity", "density")}
@@ -446,21 +536,40 @@ def choose_windows(clips: list[dict], roles: dict[str, str], seed: int = SEED) -
     return windows, achieved
 
 
+def force_roles(roles: dict[str, str]) -> dict[str, dict]:
+    """Apply ``FORCED_ROLES`` to days that got a role other than unused, in place, and say
+    what changed."""
+    forced = {}
+    for key, (role, reason) in FORCED_ROLES.items():
+        if roles.get(key, "unused") != "unused" and roles[key] != role:
+            forced[key] = {"assigned": roles[key], "forced": role, "reason": reason}
+            roles[key] = role
+    return forced
+
+
+def forced_touched() -> dict[str, str]:
+    """Days never to be expert days: the touched ones and every forced one."""
+    return {k: reason for k, (_, reason) in FORCED_ROLES.items()} | TOUCHED_DAYS
+
+
 def plan_round(days: list[str], clips: list[dict], room: dict[str, int], kept_roles: dict[str, str],
-               seed: int = SEED, touched: dict = TOUCHED_DAYS) -> tuple[dict[str, str], list[dict], dict]:
+               seed: int = SEED, touched: dict | None = None,
+               shares: dict[str, float] = EVIDENCE_SHARE) -> tuple[dict[str, str], list[dict], dict, dict]:
     """A later round's new day roles and windows. New days are the completed days without a
     role; ``assign_roles`` gives theirs at ``round_role_counts``, with weeks counted from the
-    first day of every round. Windows come only from new training and test days, with the
-    quotas over this round's windows alone, so no kept day gains or loses a window."""
+    first day of every round, and ``FORCED_ROLES`` applied after. Windows come only from new
+    training and test days, with the quotas over this round's windows alone, so no kept day
+    gains or loses a window. Returns the roles, windows, quotas and forced roles."""
     new_days = [d for d in days if d not in kept_roles]
     if not new_days:
         raise RuntimeError("every completed day already has a role: nothing new since the kept round")
-    roles = assign_roles(new_days, room, seed, round_role_counts(len(new_days)), touched,
-                         min([*kept_roles, *new_days]))
+    roles = assign_roles(new_days, room, seed, round_role_counts(len(new_days)),
+                         forced_touched() if touched is None else touched, min([*kept_roles, *new_days]))
+    forced = force_roles(roles)
     if not any(r in WINDOWS_PER_DAY for r in roles.values()):
         raise RuntimeError(f"no new day can hold windows ({len(new_days)} new days, all {set(roles.values())})")
-    windows, achieved = choose_windows([c for c in clips if c["day"] in roles], roles, seed)
-    return roles, windows, achieved
+    windows, achieved = choose_windows([c for c in clips if c["day"] in roles], roles, seed, shares)
+    return roles, windows, achieved, forced
 
 
 # ------------------------------------------------------------------ output --
@@ -679,7 +788,8 @@ def round_estimate(rows: list[dict]) -> dict:
                     "measures with one process against two. EBS and transfer are estimated separately."}
 
 
-def plan_camera(camera: str, scan: Path, kept: dict, seed: int = SEED) -> dict | None:
+def plan_camera(camera: str, scan: Path, kept: dict, seed: int = SEED,
+                shares: dict[str, float] = EVIDENCE_SHARE) -> dict | None:
     """Another camera's new days, roles and windows for a round: its days are keyed
     ``<date>@<camera>`` and get roles of their own at ``round_role_counts``, with
     ``FORCED_ROLES`` applied after; its windows fill the quotas within the camera. The
@@ -695,40 +805,37 @@ def plan_camera(camera: str, scan: Path, kept: dict, seed: int = SEED) -> dict |
     clips, images = describe_days(new_days, scan, camera)
     room = {day_key(camera, d): capacity([c for c in clips if c["day"] == day_key(camera, d)]) for d in new_days}
     add_tertiles(clips, images, kept["cuts"])
-    touched = {k: reason for k, (_, reason) in FORCED_ROLES.items()} | TOUCHED_DAYS
     counts = round_role_counts(len(new_days))
     # A sampled camera has about one day a week, so the week rule would block every pick; the
     # stretches still spread expert and test days over the season.
-    roles = assign_roles(list(room), room, seed, counts, touched, min([*kept["roles"], *room]), weekly=False)
-    forced = {}
-    for key, (role, reason) in FORCED_ROLES.items():
-        if roles.get(key, "unused") != "unused" and roles[key] != role:
-            forced[key] = {"assigned": roles[key], "forced": role, "reason": reason}
-            roles[key] = role
-    windows, achieved = choose_windows(clips, roles, seed)
+    roles = assign_roles(list(room), room, seed, counts, forced_touched(), min([*kept["roles"], *room]), weekly=False)
+    forced = force_roles(roles)
+    windows, achieved = choose_windows(clips, roles, seed, shares)
     return {"camera": camera, "days": new_days, "clips": clips, "room": room, "roles": roles, "windows": windows,
             "achieved": achieved, "planned": counts | {"train": "the rest"}, "forced": forced}
 
 
 def select_round(scan: Path, out: Path, keep: Path, seed: int = SEED, labelled: frozenset[str] = frozenset(),
-                 cameras: tuple[str, ...] = (), only_new: bool = False) -> dict:
+                 cameras: tuple[str, ...] = (), only_new: bool = False, murky_share: float | None = None) -> dict:
     """A later round over the selection in ``keep`` (see the module docstring). ``cameras``
     adds other cameras' new days (``plan_camera``); ``only_new`` lists only this round's new
-    windows in ``to_label.csv``, so earlier rounds' labels are reused rather than redone."""
+    windows in ``to_label.csv``, so earlier rounds' labels are reused rather than redone.
+    ``murky_share`` raises this round's murky quota (``evidence_shares``)."""
     if out.resolve() == keep.resolve():
         raise ValueError(f"{out} is the kept selection; write the new round elsewhere")
     kept = read_kept(keep)
     n = kept["round"] + 1
-    days = ledger_days(scan)
+    shares = evidence_shares(murky_share)
+    days = cam1_days(scan)
     if lost := sorted(d for d in kept["roles"] if split_key(d)[0] == CAMERA and d not in days):
         raise RuntimeError(f"kept days the ledger doesn't call completed: {lost[:5]}; is --scan right?")
     new_days = [d for d in days if d not in kept["roles"]]
     clips, images = describe_days(new_days, scan)
     room = {day: capacity([c for c in clips if c["day"] == day]) for day in new_days}
     cuts = add_tertiles(clips, images, kept["cuts"])
-    new_roles, windows, achieved = plan_round(days, clips, room, kept["roles"], seed)
+    new_roles, windows, achieved, cam1_forced = plan_round(days, clips, room, kept["roles"], seed, shares=shares)
     cam1_roles = dict(new_roles)
-    others = [p for p in (plan_camera(c, scan, kept, seed) for c in cameras) if p]
+    others = [p for p in (plan_camera(c, scan, kept, seed, shares) for c in cameras) if p]
     for plan in others:
         new_roles |= plan["roles"]
         windows += plan["windows"]
@@ -771,7 +878,8 @@ def select_round(scan: Path, out: Path, keep: Path, seed: int = SEED, labelled: 
         "ledger": {"completed_days": len(days), "first": days[0], "last": days[-1]},
         "kept": kept_files | {"days": len(kept["roles"]), "windows": len(kept["rows"])},
         "new_days": {"count": len(new_days), "first": new_days[0], "last": new_days[-1], "planned": planned,
-                     "roles": dict(Counter(cam1_roles.values()))},
+                     "roles": dict(Counter(cam1_roles.values())), "forced_roles": cam1_forced},
+        "evidence_share": shares,
         "window_seconds": WINDOW_SECONDS, "window_frames": WINDOW_FRAMES,
         "min_clip_gap_minutes": MIN_CLIP_GAP.total_seconds() / 60,
         "tertile_cuts": {"light": cuts["light"], "clarity": cuts["clarity"],
@@ -817,7 +925,20 @@ def main() -> None:
                         help="Instead of selecting: write N more days of --camera to scan, to --days-file")
     parser.add_argument("--camera", choices=others, default=others[0], help="With --pick-scan-days")
     parser.add_argument("--days-file", type=Path, help="With --pick-scan-days (default <round 2>/scan/<camera>-days.txt)")
+    parser.add_argument("--murky-share", type=float,
+                        help="With --keep: this round's murky quota (default 0.15), taken from strong's")
+    parser.add_argument("--scan-plan", nargs=2, metavar=("FIRST", "LAST"),
+                        help="Instead of selecting: list both cameras' archive days from FIRST to LAST (reads the "
+                             "public archive's folder indexes) and write days files for --instances instances to "
+                             "<round>/scan, leaving out days already scanned here")
+    parser.add_argument("--instances", type=int, default=4, help="With --scan-plan")
     args = parser.parse_args()
+    if args.scan_plan:
+        if not (args.root or args.keep):
+            parser.error("--scan-plan needs --keep (the round before) or --root")
+        root = args.root or OUTPUTS / "smartbay-rounds" / f"round-{kept_round(args.keep) + 1}"
+        print(json.dumps(scan_plan(*args.scan_plan, args.instances, root / "scan", args.scan), indent=2))
+        return
     if args.pick_scan_days:
         days = pick_scan_days(args.camera, args.pick_scan_days, args.scan, args.seed)
         path = args.days_file or OUTPUTS / "smartbay-rounds" / "round-2" / "scan" / f"{args.camera}-days.txt"
@@ -825,13 +946,13 @@ def main() -> None:
         path.write_text("".join(f"{d}\n" for d in days), encoding="utf-8", newline="\n")
         print(json.dumps({"camera": args.camera, "days": days, "count": len(days), "file": path.as_posix()}, indent=2))
         return
-    if (args.labelled or args.add_camera or args.only_new) and not args.keep:
-        parser.error("--labelled, --add-camera and --only-new need --keep")
+    if (args.labelled or args.add_camera or args.only_new or args.murky_share is not None) and not args.keep:
+        parser.error("--labelled, --add-camera, --only-new and --murky-share need --keep")
     if args.keep:
         root = args.root or OUTPUTS / "smartbay-rounds" / f"round-{kept_round(args.keep) + 1}"
         labelled = frozenset(args.labelled.read_text(encoding="utf-8").split()) if args.labelled else frozenset()
         summary = select_round(args.scan, root / "selection", args.keep, args.seed, labelled,
-                               tuple(args.add_camera), args.only_new)
+                               tuple(args.add_camera), args.only_new, args.murky_share)
     else:
         summary = select(args.scan, (args.root or OUTPUTS / f"sam3-cloud-labels-{utc_today()}") / "selection", args.seed)
     print(json.dumps(summary, indent=2))

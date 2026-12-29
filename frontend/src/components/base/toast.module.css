@@ -23,7 +23,6 @@
   width: 100%;
   height: var(--height);
   border: 1px solid var(--hairline-strong);
-  border-left: 3px solid var(--ink-muted);
   border-radius: var(--radius-popup);
   background: var(--surface-raised);
   color: var(--ink);
@@ -46,11 +45,11 @@
 }
 
 .toast[data-tone='error'] {
-  border-left-color: var(--status-failed);
+  border-color: var(--status-failed);
 }
 
 .toast[data-tone='success'] {
-  border-left-color: var(--status-completed);
+  border-color: var(--status-completed);
 }
 
 .toast[data-starting-style],

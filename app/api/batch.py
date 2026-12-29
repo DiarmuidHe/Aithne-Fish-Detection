@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.videos import create_annotated_video
+from app.api.videos import create_annotated_video, requested_detection_model
 from app.config import Settings, get_settings
-from app.db.database import get_db
-from app.services.video_service import enqueue_video_processing
+from app.api.deps import get_user_db
+from app.services.video_service import ProcessingModelConflict, enqueue_video_processing
 
 router = APIRouter(prefix="/batch", tags=["batch"])
 logger = logging.getLogger(__name__)
@@ -19,16 +19,18 @@ logger = logging.getLogger(__name__)
 
 class BatchRequest(BaseModel):
     video_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    model_id: str | None = Field(default=None, max_length=64)
 
 
 @router.post("/{action}")
 def batch_action(action: Literal["process", "annotate"], payload: BatchRequest,
-                 db: Session = Depends(get_db), settings: Settings = Depends(get_settings)):
+                 db: Session = Depends(get_user_db), settings: Settings = Depends(get_settings)):
+    model = requested_detection_model(settings, payload.model_id) if action == "process" else None
     results = []
     for video_id in dict.fromkeys(payload.video_ids):
         try:
             if action == "process":
-                job = enqueue_video_processing(db, video_id, settings)
+                job = enqueue_video_processing(db, video_id, settings, model)
                 result = {"video_id": video_id, "status": job.status, "job_id": job.id}
                 # Release locks even when enqueue returned an existing job.
                 db.commit()
@@ -36,10 +38,10 @@ def batch_action(action: Literal["process", "annotate"], payload: BatchRequest,
                 annotation = create_annotated_video(video_id, True, db, settings)
                 result = {"video_id": video_id, "status": "completed", "url": annotation.url}
             results.append({**result, "ok": True})
-        except (LookupError, HTTPException) as exc:
+        except (LookupError, HTTPException, ProcessingModelConflict) as exc:
             db.rollback()
             results.append({"video_id": video_id, "ok": False, "status": "failed",
-                            "error": exc.detail if isinstance(exc, HTTPException) else "Video not found"})
+                            "error": exc.detail if isinstance(exc, HTTPException) else str(exc)})
         except Exception:
             db.rollback()
             logger.exception("Batch action failed action=%s video_id=%s", action, video_id)
