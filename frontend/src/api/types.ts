@@ -557,3 +557,18 @@ export interface LiveSpecies {
   review_reasons: Record<string, number>;
   species: { species: string; count: number; mean_confidence: number }[];
 }
+
+export interface UploadOptions {
+  /** The browser sends the file to the storage bucket rather than to the API. */
+  direct: boolean;
+  max_bytes: number;
+  max_duration_seconds: number | null;
+  extensions: string[];
+}
+
+export interface UploadTicket {
+  upload_id: string;
+  url: string;
+  fields: Record<string, string>;
+  expires_in: number;
+}

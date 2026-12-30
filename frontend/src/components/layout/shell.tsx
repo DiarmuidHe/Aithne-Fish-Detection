@@ -20,7 +20,6 @@ import {
 import { useConditionalPoll } from '@/hooks/use-poll';
 import { formatCount } from '@/lib/format';
 
-import { ThemeToggle } from './theme';
 import styles from './shell.module.css';
 
 /*
@@ -156,17 +155,13 @@ export function AppShell() {
             <AithneMark className={styles.brandMark} />
             <span className={styles.brandText}>
               <span className={styles.brandName}>{BRAND}</span>
-              <span className={styles.brandSub}>Fish detection operations</span>
             </span>
           </NavLink>
         </div>
 
         <div className={styles.nav}>
           {groups.map((group) => (
-            <div className={styles.navGroup} key={group.label}>
-              <span className={styles.navGroupLabel} aria-hidden={collapsed || undefined}>
-                {group.label}
-              </span>
+            <div className={styles.navGroup} key={group.label} role="group" aria-label={group.label}>
               {group.items.map((item) => (
                 <NavLink
                   key={item.to}
@@ -237,7 +232,6 @@ export function AppShell() {
           </div>
           <div className={styles.appBarActions}>
             <div className={styles.appBarSlot} ref={setActionsSlot} />
-            <ThemeToggle />
             <AccountMenu />
           </div>
           <RouteProgress />
@@ -354,24 +348,18 @@ export function Section({
   );
 }
 
-/**
- * A bordered region. Panels separate content; they do not float. The only
- * elevation in the system belongs to portals.
- */
+/** A card: the one container for page content. */
 export function Panel({
   title,
   note,
   action,
   children,
-  flush = false,
   className,
 }: {
   title?: React.ReactNode;
   note?: React.ReactNode;
   action?: React.ReactNode;
   children: React.ReactNode;
-  /** Drop the body padding, for tables and media that meet the border. */
-  flush?: boolean;
   className?: string;
 }) {
   return (
@@ -379,67 +367,18 @@ export function Panel({
       {title ? (
         <header className={styles.panelHeader}>
           <div className={styles.panelHeading}>
-            <h3 className={styles.panelTitle}>{title}</h3>
+            <h2 className={styles.panelTitle}>{title}</h2>
             {note ? <p className={styles.panelNote}>{note}</p> : null}
           </div>
           {action}
         </header>
       ) : null}
-      <div className={styles.panelBody} data-flush={flush || undefined}>
-        {children}
-      </div>
+      <div className={styles.panelBody}>{children}</div>
     </section>
   );
 }
 
-/**
- * A full-bleed section band.
- *
- * A page is not one ground with cards floating on it. Bands run edge to edge
- * and change the material under a section — console dark for the operational
- * header, sunken for media, plain for everything else — so the rhythm of a
- * page comes from the ground rather than from multiplying bordered boxes.
- */
-export function Band({
-  tone = 'plain',
-  label,
-  note,
-  action,
-  children,
-  className,
-}: {
-  tone?: 'plain' | 'sunken';
-  /** The eyebrow. Bands label themselves with a rule, not with a panel header. */
-  label?: string;
-  note?: React.ReactNode;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <section
-      className={[styles.band, className].filter(Boolean).join(' ')}
-      data-tone={tone}
-    >
-      {label || action ? (
-        <header className={styles.bandHeader}>
-          <div className={styles.bandHeading}>
-            {label ? <h2 className={styles.bandLabel}>{label}</h2> : null}
-            {note ? <p className={styles.bandNote}>{note}</p> : null}
-          </div>
-          {action}
-        </header>
-      ) : null}
-      <div className={styles.bandBody}>{children}</div>
-    </section>
-  );
-}
-
-/**
- * One operational figure inside a strip. The label reads first, the number
- * second, and the supporting line says what the number means — no gauge, no
- * ring, no card of its own. Cells are divided by a hairline, not by a gap.
- */
+/** One headline figure on its own card, optionally linking to what it counts. */
 export function MetricCard({
   label,
   value,
@@ -472,11 +411,7 @@ export function MetricCard({
   );
 }
 
-/**
- * A strip cell standing in for a figure that has not arrived. It carries the
- * cell's own ground so the hairline dividers stay where they will be once the
- * numbers land, and the strip does not change shape underneath the reader.
- */
+/** Stands in for a figure that has not arrived, at the size it will take. */
 export function MetricPlaceholder() {
   return (
     <div className={styles.metric} data-placeholder="" aria-hidden="true">
@@ -487,28 +422,8 @@ export function MetricPlaceholder() {
   );
 }
 
-/**
- * The status strip: one surface carrying every headline figure, divided
- * internally by hairlines. Five figures on five cards is a dashboard; five
- * figures on one instrument is a console.
- */
-export function MetricRow({
-  children,
-  tone = 'plain',
-  aside,
-}: {
-  children: React.ReactNode;
-  /** `console` puts the strip on the marine spine's own ground. */
-  tone?: 'plain' | 'console';
-  /** A trailing cell that reports the state of the system rather than a count. */
-  aside?: React.ReactNode;
-}) {
-  return (
-    <div className={styles.metricRow} data-tone={tone}>
-      <div className={styles.metricCells}>{children}</div>
-      {aside ? <div className={styles.metricAside}>{aside}</div> : null}
-    </div>
-  );
+export function MetricRow({ children }: { children: React.ReactNode }) {
+  return <div className={styles.metricRow}>{children}</div>;
 }
 
 export { styles as shellStyles };

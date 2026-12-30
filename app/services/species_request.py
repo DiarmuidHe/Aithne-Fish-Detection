@@ -73,6 +73,7 @@ from app.services.species_quality import (
     verdict,
 )
 from app.services.species_region import filter_species
+from app.services.storage import StorageError, is_remote, local_copy
 
 logger = logging.getLogger(__name__)
 
@@ -213,6 +214,26 @@ class VideoFrameReader(FrameReader):
         self.capture.release()
 
 
+class StoredVideoReader(VideoFrameReader):
+    """A video in S3: downloaded when opened, and removed again on ``close``."""
+
+    def __init__(self, location: str, settings: Settings, cv2: Any):
+        self.copy = local_copy(location, settings)
+        try:
+            path = self.copy.__enter__()
+        except StorageError as exc:
+            raise FootageUnavailableError() from exc
+        try:
+            super().__init__(path, cv2)
+        except Exception:
+            self.copy.__exit__(None, None, None)
+            raise
+
+    def close(self) -> None:
+        super().close()
+        self.copy.__exit__(None, None, None)
+
+
 class LiveRecordingFrameReader(FrameReader):
     """The chunks a running session has retained, addressed by session frame number.
 
@@ -301,8 +322,8 @@ def footage_for_track(db: Session, track: FishTrack, settings: Settings) -> Foot
     video = db.get(Video, track.video_id)
     if video is None:
         raise FootageUnavailableError()
-    path = Path(video.storage_path)
-    if not path.is_file():
+    location = video.storage_path
+    if not is_remote(location) and not Path(location).is_file():
         raise FootageUnavailableError()
     rows = db.scalars(
         select(FishDetection)
@@ -314,7 +335,8 @@ def footage_for_track(db: Session, track: FishTrack, settings: Settings) -> Foot
         for row in rows
     ]
     return Footage(observations, video_media.valid_fps(video.fps) or 30.0,
-                   lambda cv2: VideoFrameReader(path, cv2))
+                   lambda cv2: (StoredVideoReader(location, settings, cv2) if is_remote(location)
+                                else VideoFrameReader(Path(location), cv2)))
 
 
 def footage_for_live_track(db: Session, track: LiveFishTrack, settings: Settings) -> Footage:

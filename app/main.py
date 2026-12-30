@@ -1,21 +1,27 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.api import analytics, auth, batch, cvat, exports, jobs, live, species, system, tracks, videos
 from app.api.deps import require_user
 from app.config import Settings, get_settings
-from app.db.database import init_db
+from app.db.database import SessionLocal, init_db
 from app.security import SecurityMiddleware
 from app.services.auth import check_deployment
+from app.services.job_queue import close_abandoned_jobs
+from app.services.storage import ObjectMissing, StorageError
+
+logger = logging.getLogger(__name__)
+ABANDONED_JOB_CHECK_SECONDS = 60
 
 # Paths the API owns. The single-page app is served for everything else, so an
 # unknown path under one of these is a 404 rather than a page of HTML.
@@ -59,7 +65,22 @@ async def lifespan(app: FastAPI):
     settings.output_root.mkdir(parents=True, exist_ok=True)
     if settings.auto_create_tables:
         init_db()
+    sweeper = (asyncio.create_task(_close_abandoned_jobs(settings))
+               if settings.job_queue_backend == "sqs" else None)
     yield
+    if sweeper:
+        sweeper.cancel()
+
+
+async def _close_abandoned_jobs(settings: Settings) -> None:
+    """Lambda has no process here to notice when a job it was running disappears."""
+
+    while True:
+        try:
+            await asyncio.to_thread(close_abandoned_jobs, SessionLocal, settings)
+        except Exception:  # noqa: BLE001 - the database may be restarting
+            logger.exception("abandoned jobs could not be checked")
+        await asyncio.sleep(ABANDONED_JOB_CHECK_SECONDS)
 
 
 APP_ROOT = Path(__file__).resolve().parent
@@ -69,6 +90,13 @@ templates = Jinja2Templates(directory=APP_ROOT / "templates")
 app = FastAPI(title=get_settings().app_name, version="0.2.0", lifespan=lifespan,
               docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(SecurityMiddleware)
+
+
+@app.exception_handler(StorageError)
+def storage_failed(request: Request, exc: StorageError) -> JSONResponse:
+    code = (status.HTTP_404_NOT_FOUND if isinstance(exc, ObjectMissing)
+            else status.HTTP_503_SERVICE_UNAVAILABLE)
+    return JSONResponse({"detail": str(exc)}, code)
 
 
 def _dist(settings: Settings) -> Path:

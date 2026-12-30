@@ -17,12 +17,15 @@ export function TabBar({
   onValueChange,
   children,
   label,
+  actions,
 }: {
   tabs: TabDefinition[];
   value: string;
   onValueChange: (value: string) => void;
   children: React.ReactNode;
   label: string;
+  /** Controls for the whole tab area, at the far end of the bar. */
+  actions?: React.ReactNode;
 }) {
   return (
     <Tabs.Root
@@ -30,22 +33,26 @@ export function TabBar({
       value={value}
       onValueChange={(next) => onValueChange(next as string)}
     >
-      <Tabs.List className={styles.list} aria-label={label}>
-        {tabs.map((tab) => (
-          <Tabs.Tab
-            key={tab.value}
-            value={tab.value}
-            className={styles.tab}
-            disabled={tab.disabled}
-          >
-            {tab.label}
-            {tab.count === undefined ? null : (
-              <span className={styles.count}>{tab.count}</span>
-            )}
-          </Tabs.Tab>
-        ))}
-        <Tabs.Indicator className={styles.indicator} />
-      </Tabs.List>
+      <div className={styles.bar}>
+        <Tabs.List className={styles.list} aria-label={label}>
+          {tabs.map((tab) => (
+            <Tabs.Tab
+              key={tab.value}
+              value={tab.value}
+              className={styles.tab}
+              disabled={tab.disabled}
+            >
+              {tab.label}
+              {tab.count === undefined ? null : (
+                <span className={styles.count}>{tab.count}</span>
+              )}
+            </Tabs.Tab>
+          ))}
+          <Tabs.Indicator className={styles.indicator} />
+        </Tabs.List>
+        {/* Outside the list: a tablist may only hold tabs. */}
+        {actions ? <div className={styles.actions}>{actions}</div> : null}
+      </div>
       {children}
     </Tabs.Root>
   );

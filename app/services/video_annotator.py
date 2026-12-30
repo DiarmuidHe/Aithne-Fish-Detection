@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import FishDetection, FishTrack, Video, utc_now
-from app.services import video_media
+from app.services import storage as media_storage, video_media
 from app.services.video_media import MEDIA_TYPE_MP4
 
 logger = logging.getLogger(__name__)
@@ -94,8 +94,8 @@ def generate_annotated_video(
     settings: Settings,
     include_species: bool = True,
 ) -> AnnotatedVideoResult:
-    source_path = Path(video.storage_path)
-    if not source_path.is_file():
+    if (not media_storage.is_remote(video.storage_path)
+            and not Path(video.storage_path).is_file()):
         raise SourceVideoMissingError()
 
     annotations_by_frame = _load_annotations_by_frame(db, video)
@@ -108,14 +108,17 @@ def generate_annotated_video(
 
     cv2 = _load_cv2()
     try:
-        source_fps, width, height, frames_written = _render_video(
-            cv2=cv2,
-            source_path=source_path,
-            temp_path=temp_path,
-            video=video,
-            annotations_by_frame=annotations_by_frame,
-            include_species=include_species,
-        )
+        with media_storage.local_copy(video.storage_path, settings) as source_path:
+            source_fps, width, height, frames_written = _render_video(
+                cv2=cv2,
+                source_path=source_path,
+                temp_path=temp_path,
+                video=video,
+                annotations_by_frame=annotations_by_frame,
+                include_species=include_species,
+            )
+    except media_storage.ObjectMissing as exc:
+        raise SourceVideoMissingError() from exc
     except VideoAnnotationError:
         _remove_file(temp_path)
         raise
@@ -135,9 +138,17 @@ def generate_annotated_video(
         _remove_file(temp_path)
         raise AnnotationWriteError() from exc
 
+    size_bytes = output_path.stat().st_size
+    prefix = f"{media_storage.ANNOTATED}/{video.id}/"
+    try:
+        location = media_storage.publish(output_path, prefix + output_path.name, settings)
+    except media_storage.StorageError as exc:
+        _remove_file(output_path)
+        raise AnnotationWriteError() from exc
+
     annotated_at = utc_now()
     try:
-        video.annotated_video_path = str(output_path)
+        video.annotated_video_path = location
         video.annotated_at = annotated_at
         db.add(video)
         db.commit()
@@ -148,13 +159,20 @@ def generate_annotated_video(
 
     if old_output_path is not None and old_output_path != output_path:
         _remove_file(old_output_path)
+    if storage := media_storage.storage_for(settings):
+        _remove_file(output_path)
+        try:
+            storage.delete(*(key for key in storage.list(prefix)
+                             if storage.location(key) != location))
+        except media_storage.StorageError:
+            logger.warning("could not remove earlier annotated videos video_id=%s", video.id)
 
     return AnnotatedVideoResult(
         video_id=video.id,
         output_path=output_path,
         annotated_at=annotated_at,
         media_type=MEDIA_TYPE_MP4,
-        size_bytes=output_path.stat().st_size,
+        size_bytes=size_bytes,
         fps=source_fps,
         width=width,
         height=height,
@@ -162,10 +180,15 @@ def generate_annotated_video(
     )
 
 
-def get_annotated_video_path(video: Video, settings: Settings) -> Path:
+def get_annotated_video_path(video: Video, settings: Settings) -> Path | str:
     output_root = _resolved_output_root(settings)
     if video.annotated_video_path is None:
         raise AnnotationNotGeneratedError()
+    if media_storage.is_remote(video.annotated_video_path):
+        storage = media_storage.storage_for(settings)
+        if storage is None or storage.head(storage.key(video.annotated_video_path)) is None:
+            raise AnnotatedVideoUnavailableError()
+        return video.annotated_video_path
 
     path = Path(video.annotated_video_path).expanduser().resolve()
     _ensure_under_root(path, output_root)
@@ -353,7 +376,8 @@ def _new_output_paths(output_root: Path) -> tuple[Path, Path]:
 
 
 def _existing_output_path(video: Video, output_root: Path) -> Path | None:
-    if video.annotated_video_path is None:
+    if (video.annotated_video_path is None
+            or media_storage.is_remote(video.annotated_video_path)):
         return None
     try:
         path = Path(video.annotated_video_path).expanduser().resolve()

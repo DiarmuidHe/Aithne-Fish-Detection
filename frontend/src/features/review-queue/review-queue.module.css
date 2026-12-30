@@ -6,7 +6,7 @@
 
 .workspace {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr) 340px;
+  grid-template-columns: 320px minmax(0, 1fr) 360px;
   height: 100%;
   min-height: 0;
   background: var(--surface);
@@ -16,19 +16,36 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
-  height: 34px;
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid var(--hairline);
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-3);
   background: var(--surface-raised);
   flex: none;
 }
 
+.paneTitle {
+  white-space: nowrap;
+}
+
+.queuePicker {
+  padding: 0 var(--space-5) var(--space-4);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.queuePicker button {
+  width: 100%;
+}
+
+.queuePicker button > :nth-child(2) {
+  flex: 1;
+  max-width: none;
+  text-align: left;
+}
+
 .paneCount {
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
   color: var(--ink-faint);
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -37,7 +54,7 @@
 
 /* The position readout that sits in the application bar. */
 .position {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
   color: var(--ink-muted);
@@ -82,9 +99,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--space-1);
   width: 100%;
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-5);
   border: 0;
   border-bottom: 1px solid var(--hairline);
   background: transparent;
@@ -109,7 +126,7 @@
 }
 
 .queueTrackId {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
@@ -117,7 +134,7 @@
 }
 
 .queueConfidence {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
   color: var(--ink-muted);
@@ -128,8 +145,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
   color: var(--ink-muted);
   min-width: 0;
 }
@@ -141,7 +158,7 @@
 }
 
 .queueSpan {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   color: var(--ink-faint);
   white-space: nowrap;
@@ -151,7 +168,7 @@
 .queueReason {
   align-self: flex-start;
   font-size: var(--text-2xs);
-  line-height: 15px;
+  line-height: var(--leading-2xs);
   font-weight: var(--weight-medium);
   color: var(--status-uploaded);
 }
@@ -162,56 +179,6 @@
 
 .queueReason[data-reason='disputed'] {
   color: var(--status-failed);
-}
-
-/*
- * Borderline is the ordinary reason a track is here, so it stays neutral: it
- * is not finished (green would say it was) and it is not an exception (amber
- * would say it was, and would then be on nearly every row). The two reasons
- * that are exceptions keep the warm hues to themselves.
- */
-.queueReason[data-reason='borderline'] {
-  color: var(--status-uploaded);
-}
-
-.queueVideos {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: var(--space-4) var(--space-3) var(--space-3);
-  border-top: 1px solid var(--hairline);
-  background: var(--surface-raised);
-}
-
-.queueVideo {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--ink-muted);
-  font-size: var(--text-xs);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color var(--motion-fast) var(--ease-out),
-    color var(--motion-fast) var(--ease-out);
-}
-
-.queueVideo:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.queueVideoCount {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-2xs);
-  color: var(--status-flagged);
-  flex: none;
 }
 
 /* --- 2. Evidence ------------------------------------------------------------ */
@@ -326,25 +293,19 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-3) var(--space-5);
-  border-top: 1px solid var(--chrome-hairline);
+  padding: var(--space-4) var(--space-5);
   flex: none;
   flex-wrap: wrap;
 }
 
-.evidenceFoot .note {
-  color: var(--chrome-ink-muted);
-  font-size: var(--text-xs);
-  max-width: 70ch;
-}
 
 .evidenceMeta {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
   font-size: var(--text-xs);
-  color: var(--chrome-ink-faint);
-  white-space: nowrap;
+  color: var(--chrome-ink-muted);
 }
 
 /* --- 3. Record and decision -------------------------------------------------- */
@@ -364,16 +325,21 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-4);
+  align-items: stretch;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-5) var(--space-5);
+}
+
+.recordBody > a {
+  align-self: flex-start;
 }
 
 .reason {
-  padding: var(--space-3);
+  padding: var(--space-4);
   border-radius: var(--radius-control);
-  background: var(--status-uploaded-bg);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+  background: var(--surface-sunken);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 .reason[data-reason='flagged'] {
@@ -384,12 +350,11 @@
   background: var(--status-failed-bg);
 }
 
-/* The record reads as a definition list, one fact per rule. */
 .facts {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
   margin: 0;
-  border-top: 1px solid var(--hairline);
 }
 
 .fact {
@@ -397,23 +362,21 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: 7px 0;
-  border-bottom: 1px solid var(--hairline);
 }
 
 .factTerm {
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
   color: var(--ink-muted);
   white-space: nowrap;
 }
 
 .factValue {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
   text-align: right;
   min-width: 0;
 }
@@ -422,9 +385,9 @@
 .decisionBar {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border-top: 1px solid var(--hairline-strong);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  border-top: 1px solid var(--hairline);
   background: var(--surface-raised);
   flex: none;
 }
@@ -465,7 +428,7 @@
 
 @media (max-width: 1400px) {
   .workspace {
-    grid-template-columns: 260px minmax(0, 1fr) 300px;
+    grid-template-columns: 280px minmax(0, 1fr) 320px;
   }
 }
 
@@ -505,5 +468,17 @@
 
   .decisionBar {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .decisionBar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--space-3) var(--space-4);
+  }
+
+  /* No keyboard on a phone, so no key hints. */
+  .key {
+    display: none;
   }
 }

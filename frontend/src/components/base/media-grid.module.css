@@ -8,28 +8,28 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
-  gap: var(--space-5) var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: var(--space-6) var(--space-5);
   min-width: 0;
 }
 
 /* A gallery that is the whole page can afford bigger evidence. */
 .grid[data-size='large'] {
-  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
-  gap: var(--space-6) var(--space-5);
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: var(--space-8) var(--space-5);
 }
 
 .tile {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   margin: 0;
   min-width: 0;
 }
 
 .frame {
   position: relative;
-  border-radius: var(--radius-control);
+  border-radius: 12px;
   overflow: hidden;
   /* Footage sits on the marine ground in both themes; a white mat would blow
      out the dark underwater frames these cameras actually produce. */
@@ -104,7 +104,7 @@
 .caption {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -127,7 +127,7 @@
 
 .subtitle {
   flex: none;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-2xs);
   color: var(--ink-faint);
@@ -144,7 +144,7 @@
 }
 
 .meta {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-2xs);
   line-height: var(--leading-2xs);

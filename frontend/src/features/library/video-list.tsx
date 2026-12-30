@@ -3,11 +3,11 @@ import { Link } from 'react-router';
 import type { VideoListRow } from '@/api/types';
 import { Check } from '@/components/base/controls';
 import { EmptyState, SkeletonRows, StatusText } from '@/components/base/feedback';
-import { ActionMenu, ContextMenu, Hint, popupStyles } from '@/components/base/popups';
+import { ActionMenu, ContextMenu, Hint, popupStyles, type MenuAction } from '@/components/base/popups';
 import { Scroller } from '@/components/base/table';
 import { Button } from '@/components/base/button';
 import { MoreIcon } from '@/icons';
-import { formatBytes, formatDateTime, formatDuration } from '@/lib/format';
+import { formatCount, formatDateTime, formatDuration, plural } from '@/lib/format';
 import type { Selection } from '@/hooks/use-selection';
 
 import { REVIEW_STATUS_LABELS } from './filter-state';
@@ -17,6 +17,7 @@ export interface RowActions {
   onProcess: (video: VideoListRow) => void;
   onAnnotate: (video: VideoListRow) => void;
   onExport: (video: VideoListRow) => void;
+  onDelete: (video: VideoListRow) => void;
 }
 
 export function VideoList({
@@ -39,7 +40,7 @@ export function VideoList({
   if (loading) {
     return (
       <div className={styles.list}>
-        <SkeletonRows rows={9} height={52} lines={2} />
+        <SkeletonRows rows={7} height={92} lines={2} />
       </div>
     );
   }
@@ -47,7 +48,7 @@ export function VideoList({
   if (rows.length === 0) return <div className={styles.list}>{empty}</div>;
 
   return (
-    <Scroller className={styles.list}>
+    <Scroller className={styles.list} fitWidth>
       <ul>
         {rows.map((video, index) => (
           <li key={video.id} style={{ ['--i' as string]: Math.min(index, 12) }}>
@@ -81,7 +82,7 @@ function VideoRow({
   to: string;
   actions: RowActions;
 }) {
-  const menuItems = [
+  const menuItems: MenuAction[] = [
     {
       label: video.processing_status === 'completed' ? 'Process again' : 'Start processing',
       onSelect: () => actions.onProcess(video),
@@ -93,6 +94,12 @@ function VideoRow({
       disabled: video.processing_status !== 'completed',
     },
     { label: 'Export summary CSV', onSelect: () => actions.onExport(video) },
+    {
+      label: 'Delete',
+      onSelect: () => actions.onDelete(video),
+      disabled: video.processing_status === 'processing',
+      destructive: true,
+    },
   ];
 
   return (
@@ -121,37 +128,19 @@ function VideoRow({
           </span>
           <span className={styles.rowMeta}>
             <span>{formatDateTime(video.created_at)}</span>
-            <span>{video.camera_id ?? 'No camera'}</span>
-            {video.is_live_recording ? <span>Recorded from live</span> : null}
-            <span className={styles.rowStat}>{formatBytes(video.size_bytes)}</span>
-            {video.duration_seconds ? (
-              <span className={styles.rowStat}>{formatDuration(video.duration_seconds)}</span>
-            ) : null}
+            {video.camera_id ? <span>{video.camera_id}</span> : null}
+            {video.duration_seconds ? <span>{formatDuration(video.duration_seconds)}</span> : null}
           </span>
           {video.processing_status === 'completed' ? (
             <span className={styles.rowMeta}>
-              <span className={styles.rowFigure}>
-                <span className={styles.rowFigureValue}>{video.accepted_track_count}</span>
-                fish
-              </span>
-              <span className={styles.rowFigure}>
-                <span className={styles.rowFigureValue}>{video.detection_count}</span>
-                detections
-              </span>
+              <span className={styles.rowFish}>{plural(video.accepted_track_count, 'fish')}</span>
               {video.flagged_count > 0 ? (
-                <span className={`${styles.rowFigure} ${styles.rowFlag}`}>
-                  <span className={styles.rowFigureValue}>{video.flagged_count}</span>
-                  flagged
-                </span>
+                <span className={styles.rowFlag}>{formatCount(video.flagged_count)} flagged</span>
               ) : null}
-              {video.unreviewed_count > 0 ? (
-                <span className={styles.rowFigure}>
-                  <span className={styles.rowFigureValue}>{video.unreviewed_count}</span>
-                  unreviewed
-                </span>
-              ) : null}
-              <span className={styles.rowReview}>
-                {REVIEW_STATUS_LABELS[video.review_status]}
+              <span>
+                {video.unreviewed_count > 0
+                  ? `${formatCount(video.unreviewed_count)} to review`
+                  : REVIEW_STATUS_LABELS[video.review_status]}
               </span>
             </span>
           ) : null}
@@ -186,6 +175,7 @@ function VideoRow({
               <ContextMenu.Item
                 key={item.label}
                 className={popupStyles.item}
+                data-destructive={item.destructive || undefined}
                 disabled={item.disabled}
                 onClick={item.onSelect}
               >

@@ -88,7 +88,6 @@
 .cardLabel {
   font-size: var(--text-2xs);
   letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
   color: var(--ink-faint);
   /* The caption column is narrow inside the inspector; break it evenly there. */
   text-wrap: balance;

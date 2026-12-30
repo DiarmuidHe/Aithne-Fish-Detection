@@ -1,180 +1,38 @@
-/*
- * The Overview in four materials, top to bottom:
- *
- *   console strip  — brand gradient, full bleed, flush to the application bar
- *   attention      — rules on the page ground, no container at all
- *   workspace      — one bordered surface split by a vertical rule
- *   library band   — sunken ground, two lists, one rule between them
- *
- * Nothing here repeats the material directly above it, which is what stops the
- * page reading as a stack of identical cards.
- */
-
-/* --- The station line on the end of the strip ------------------------------ */
-
-.station {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  text-align: right;
-}
-
-.stationName {
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  font-weight: var(--weight-medium);
-  color: var(--chrome-ink);
-  white-space: nowrap;
-}
-
-.stationMeta {
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--chrome-ink-faint);
-  white-space: nowrap;
-}
-
-/* --- Needs attention -------------------------------------------------------
- * Two or three sentences that need a person. They sit on the page itself under
- * a rule; putting them in a panel would make them look like a report rather
- * than like something outstanding.
- */
+/* --- A failed run ------------------------------------------------------------ */
 
 .attention {
   display: flex;
-  flex-direction: column;
-}
-
-.attentionLabel {
-  padding-bottom: var(--space-2);
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.attentionRow {
-  display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-top: 1px solid var(--hairline);
-  /* The tone is a faint tint; the words in the row say the rest. */
-  color: inherit;
-  text-decoration: none;
-  transition: background-color var(--motion-fast) var(--ease-out);
-}
-
-.attentionRow:last-child {
-  border-bottom: 1px solid var(--hairline);
-}
-
-.attentionRow[data-tone='failed'] {
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-panel);
   background: var(--status-failed-bg);
-}
-
-.attentionRow[data-tone='flagged'] {
-  background: var(--status-flagged-bg);
-}
-
-.attentionRow:hover {
-  background: var(--surface-raised);
-}
-
-/* Hover lifts the row without losing which kind of row it is. */
-.attentionRow[data-tone='failed']:hover {
-  background: var(--surface-raised);
-}
-
-.attentionRow[data-tone='flagged']:hover {
-  background: var(--surface-raised);
-}
-
-.attentionText {
-  flex: 1;
-  min-width: 0;
+  color: var(--status-failed);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
+  text-decoration: none;
 }
 
 .attentionGo {
-  font-size: var(--text-xs);
   font-weight: var(--weight-medium);
-  color: var(--accent);
   white-space: nowrap;
-  /* Nudges toward the row it opens, 110 ms, once. */
-  transition: transform var(--motion-fast) var(--ease-out);
 }
 
-.attentionRow:hover .attentionGo {
-  transform: translateX(2px);
+.attention:hover .attentionGo {
+  text-decoration: underline;
 }
 
-/* --- The working surface ----------------------------------------------------
- * What arrived and how far review has got are one question, so they share one
- * bordered surface and are separated by a rule rather than by a gap.
- */
-
-.workspace {
+.workspace,
+.charts {
   display: grid;
-  grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr);
-  min-width: 0;
-  background: var(--surface-raised);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-panel);
-  overflow: hidden;
+  grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr);
+  gap: var(--space-5);
+  align-items: start;
 }
 
-.workspaceMain {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.workspaceSide {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  /* One step back from the main column, so the rule reads as a fold. */
-  background: var(--surface-raised);
-  border-left: 1px solid var(--hairline);
-}
-
-.regionHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--hairline);
-  flex: none;
-}
-
-.regionHeading {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.regionTitle {
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  font-weight: var(--weight-strong);
-}
-
-.regionNote {
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--ink-muted);
-}
-
-.regionPad {
-  padding: var(--space-4);
+.charts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* --- Recent recordings ------------------------------------------------------ */
@@ -198,11 +56,12 @@
 
 .recentRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 8ch auto;
+  grid-template-columns: minmax(0, 1fr) auto 10ch;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--space-5);
   min-height: var(--row-height-media);
-  padding: var(--space-2) var(--space-4);
+  margin-inline: calc(var(--space-3) * -1);
+  padding: var(--space-3);
   border-bottom: 1px solid var(--hairline);
   color: inherit;
   text-decoration: none;
@@ -216,6 +75,13 @@
 
 .recentRow:hover {
   background: var(--surface-hover);
+}
+
+.recentText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .recentName {
@@ -237,11 +103,10 @@
 }
 
 .recentCount {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
-  text-align: right;
+  color: var(--ink);
+  white-space: nowrap;
 }
 
 /* --- Review completion ------------------------------------------------------ */
@@ -249,7 +114,7 @@
 .completion {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .completionHead {
@@ -260,7 +125,7 @@
 }
 
 .completionValue {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-2xl);
   line-height: var(--leading-2xl);
@@ -270,8 +135,8 @@
 /* One bar in three parts, rather than three bars or a ring. */
 .completionBar {
   display: flex;
-  height: 10px;
-  border-radius: 3px;
+  height: 12px;
+  border-radius: 6px;
   background: var(--chart-track);
   overflow: hidden;
 }
@@ -319,7 +184,7 @@
 .completionKey {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-3);
   margin: 0;
 }
 
@@ -328,13 +193,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 3px 0;
-  border-bottom: 1px solid var(--hairline);
-  font-size: var(--text-xs);
-}
-
-.completionKeyItem:last-child {
-  border-bottom: 0;
+  font-size: var(--text-sm);
 }
 
 .completionKeyLink {
@@ -350,9 +209,9 @@
 }
 
 .completionSwatch {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
   flex: none;
 }
 
@@ -370,68 +229,15 @@
 
 .completionKeyValue {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
-/* --- The library band -------------------------------------------------------
- * Two lists on the band's own ground, divided by a rule. Giving each one a
- * border would put two more rectangles on a page that has just escaped them.
- */
-
-.charts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  align-items: start;
-}
-
-.chart {
-  min-width: 0;
-  padding-inline: var(--space-6);
-  border-left: 1px solid var(--hairline-strong);
-}
-
-.chart:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-
-.chart:last-child {
-  padding-right: 0;
-}
-
 @media (max-width: 1100px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  /*
-   * Stacked, the rule between the two lists becomes a rule above the second
-   * one. The grid has to collapse with it, or the second column inherits the
-   * stacking offset while still sitting beside the first.
-   */
+  .workspace,
   .charts {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .workspaceSide {
-    border-left: 0;
-    border-top: 1px solid var(--hairline);
-  }
-
-  .chart {
-    padding-inline: 0;
-    padding-top: var(--space-5);
-    margin-top: var(--space-5);
-    border-left: 0;
-    border-top: 1px solid var(--hairline-strong);
-  }
-
-  .chart:first-child {
-    padding-top: 0;
-    margin-top: 0;
-    border-top: 0;
   }
 }
 
@@ -439,9 +245,5 @@
   .recentRow {
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: var(--space-1);
-  }
-
-  .recentCount {
-    text-align: left;
   }
 }

@@ -11,15 +11,18 @@ export function Scroller({
   children,
   className,
   style,
+  fitWidth = false,
 }: {
   children: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
+  /** Keep the content to the pane's width, so long text truncates instead of scrolling. */
+  fitWidth?: boolean;
 }) {
   return (
     <ScrollArea.Root className={`${styles.scroll} ${className ?? ''}`} style={style}>
       <ScrollArea.Viewport className={styles.viewport}>
-        <ScrollArea.Content>{children}</ScrollArea.Content>
+        <ScrollArea.Content style={fitWidth ? { minWidth: 0 } : undefined}>{children}</ScrollArea.Content>
       </ScrollArea.Viewport>
       <ScrollArea.Scrollbar className={styles.scrollbar} orientation="vertical">
         <ScrollArea.Thumb className={styles.thumb} />
@@ -105,6 +108,7 @@ export function useVirtualRows<T>({
   threshold?: number;
   overscan?: number;
 }) {
+  // Goes on an element inside the `Scroller`; the viewport is found above it.
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const [range, setRange] = React.useState({ start: 0, end: rows.length });
   const virtualized = rows.length > threshold;
@@ -114,7 +118,7 @@ export function useVirtualRows<T>({
       setRange({ start: 0, end: rows.length });
       return;
     }
-    const element = containerRef.current?.querySelector<HTMLElement>(`.${styles.viewport}`);
+    const element = containerRef.current?.closest<HTMLElement>(`.${styles.viewport}`);
     if (!element) return;
 
     const update = () => {

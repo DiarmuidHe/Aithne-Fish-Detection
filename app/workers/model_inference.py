@@ -7,11 +7,15 @@ import csv
 import math
 from pathlib import Path
 
+TOO_LONG_EXIT_CODE = 3
+
 
 def _load_detector(engine: str, model_id: str, checkpoint: Path, confidence: float):
     import torch
 
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
+    # Kept in the job's log: a GPU that failed to load only shows up as a slow run.
+    print(f"device={device}")
     if engine == "rfdetr":
         from rfdetr import RFDETRNano
 
@@ -80,6 +84,8 @@ def main() -> None:
     parser.add_argument("--low", type=float, required=True)
     parser.add_argument("--new", type=float, required=True)
     parser.add_argument("--buffer", type=int, required=True)
+    parser.add_argument("--max-seconds", type=float,
+                        help="Stop if the footage runs longer than this, whatever its header says")
     args = parser.parse_args()
 
     if sha256(args.checkpoint) != args.sha256:
@@ -104,6 +110,8 @@ def main() -> None:
         with args.output.open("x", encoding="utf-8", newline="") as stream:
             writer = csv.writer(stream)
             while capture.grab():
+                if args.max_seconds and source_frame / source_fps > args.max_seconds:
+                    raise SystemExit(TOO_LONG_EXIT_CODE)
                 if source_frame == round(sampled_frames * source_step):
                     ok, frame = capture.retrieve()
                     if not ok:

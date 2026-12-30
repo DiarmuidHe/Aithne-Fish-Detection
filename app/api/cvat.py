@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
-from app.api.deps import get_user_db
+from app.api.deps import AuthContext, get_user_db, require_developer, require_user
 from app.db.models import CvatSync, ProcessingJob, ReviewRegion, ReviewedSpecies, Video
 from app.services.cvat_sync import configured, gateway_for, queue_cvat_video, sync_cvat_video
 from app.services.review_dataset import (
@@ -20,6 +20,8 @@ from app.services.review_dataset import (
 from app.services import species_catalogue
 
 router = APIRouter(prefix="/cvat", tags=["cvat-development"])
+# Everything except the status, which has to tell other accounts that CVAT is not for them.
+developer_router = APIRouter(dependencies=[Depends(require_developer)])
 
 
 class CompleteRegion(BaseModel):
@@ -56,7 +58,7 @@ def _region_json(region: ReviewRegion) -> dict:
             "completed_at": region.completed_at.isoformat()}
 
 
-@router.get("/videos/{video_id}/review")
+@developer_router.get("/videos/{video_id}/review")
 def review_queue(video_id: uuid.UUID, db: Session = Depends(get_user_db),
                  settings: Settings = Depends(get_settings)) -> dict:
     video, link = _review_task(video_id, db, settings)
@@ -77,7 +79,7 @@ def review_queue(video_id: uuid.UUID, db: Session = Depends(get_user_db),
             "hotspots": audit, "completed": [_region_json(region) for region in regions]}
 
 
-@router.get("/videos/{video_id}/tracks")
+@developer_router.get("/videos/{video_id}/tracks")
 def cvat_review_tracks(video_id: uuid.UUID, start_frame: int = Query(ge=0),
                        end_frame: int = Query(ge=0), db: Session = Depends(get_user_db),
                        settings: Settings = Depends(get_settings)) -> dict:
@@ -95,7 +97,7 @@ def cvat_review_tracks(video_id: uuid.UUID, start_frame: int = Query(ge=0),
                        for track_id in track_ids]}
 
 
-@router.put("/videos/{video_id}/tracks/{track_id}/species")
+@developer_router.put("/videos/{video_id}/tracks/{track_id}/species")
 def assign_cvat_species(video_id: uuid.UUID, track_id: int, payload: SpeciesDecision,
                         db: Session = Depends(get_user_db),
                         settings: Settings = Depends(get_settings)) -> dict:
@@ -123,7 +125,7 @@ def assign_cvat_species(video_id: uuid.UUID, track_id: int, payload: SpeciesDeci
     return {"track_id": track_id, "species": canonical}
 
 
-@router.put("/videos/{video_id}/review-regions")
+@developer_router.put("/videos/{video_id}/review-regions")
 def complete_review_region(video_id: uuid.UUID, payload: CompleteRegion,
                            db: Session = Depends(get_user_db),
                            settings: Settings = Depends(get_settings)) -> dict:
@@ -176,7 +178,7 @@ def complete_review_region(video_id: uuid.UUID, payload: CompleteRegion,
     return _region_json(region)
 
 
-@router.delete("/videos/{video_id}/review-regions/{region_id}", status_code=204)
+@developer_router.delete("/videos/{video_id}/review-regions/{region_id}", status_code=204)
 def undo_review_region(video_id: uuid.UUID, region_id: uuid.UUID,
                        db: Session = Depends(get_user_db),
                        settings: Settings = Depends(get_settings)) -> None:
@@ -189,12 +191,17 @@ def undo_review_region(video_id: uuid.UUID, region_id: uuid.UUID,
 
 
 @router.get("/status")
-def cvat_status(settings: Settings = Depends(get_settings)) -> dict:
+def cvat_status(auth: AuthContext = Depends(require_user),
+                settings: Settings = Depends(get_settings)) -> dict:
+    """Whether to offer CVAT. The pages draw nothing about it unless ``enabled``."""
+
+    if not auth.is_developer:
+        return {"enabled": False, "configured": False, "public_url": None}
     return {"enabled": settings.cvat_dev_mode, "configured": configured(settings),
             "public_url": settings.cvat_public_url if settings.cvat_dev_mode else None}
 
 
-@router.get("/videos/{video_id}")
+@developer_router.get("/videos/{video_id}")
 def video_cvat_status(video_id: uuid.UUID, db: Session = Depends(get_user_db),
                       settings: Settings = Depends(get_settings)) -> dict:
     if not settings.cvat_dev_mode:
@@ -209,7 +216,7 @@ def video_cvat_status(video_id: uuid.UUID, db: Session = Depends(get_user_db),
             "error": link.error_message if link else None}
 
 
-@router.post("/videos/{video_id}/sync", status_code=202)
+@developer_router.post("/videos/{video_id}/sync", status_code=202)
 def retry_cvat_sync(video_id: uuid.UUID, background: BackgroundTasks,
                     db: Session = Depends(get_user_db),
                     settings: Settings = Depends(get_settings)) -> dict:
@@ -226,3 +233,7 @@ def retry_cvat_sync(video_id: uuid.UUID, background: BackgroundTasks,
         db.commit()
     background.add_task(sync_cvat_video, video_id, settings)
     return {"status": link.status}
+
+
+# Last, because it copies the routes registered so far.
+router.include_router(developer_router)

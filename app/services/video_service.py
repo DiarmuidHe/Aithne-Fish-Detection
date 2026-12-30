@@ -20,7 +20,13 @@ from app.services.processing_config import (
     capture_processing_configuration,
     serialize_processing_configuration,
 )
-from app.services.detection_models import DEFAULT_MODEL_ID, DetectionModel
+from app.services.detection_models import (
+    DEFAULT_MODEL_ID,
+    LAMBDA_MODEL_ID,
+    DetectionModel,
+    detection_models,
+)
+from app.services.job_queue import dispatch
 
 
 @dataclass(frozen=True)
@@ -32,14 +38,10 @@ class VideoMetadata:
     codec: str | None = None
 
 
-async def register_uploaded_video(
-    db: Session,
-    upload: UploadFile,
-    settings: Settings,
-    owner_id: uuid.UUID,
-    camera_id: str | None = None,
-) -> Video:
-    original_filename = Path(upload.filename or "upload").name
+def checked_filename(filename: str, settings: Settings) -> tuple[str, str]:
+    """The name without any directories, and its extension if that is allowed."""
+
+    original_filename = Path(filename).name
     if len(original_filename) > 512:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -51,6 +53,37 @@ async def register_uploaded_video(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unsupported video extension. Allowed: {sorted(settings.allowed_video_extension_set)}",
         )
+    return original_filename, extension
+
+
+# A camera told to record ten minutes usually writes a few frames more.
+DURATION_GRACE_SECONDS = 1.0
+
+
+def check_duration(seconds: float | None, settings: Settings) -> None:
+    limit = settings.max_upload_duration_seconds
+    if limit and seconds is not None and seconds > limit + DURATION_GRACE_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"This video is {_clock(seconds)} long. The limit is {_clock(limit)}. "
+                   "Trim it or split it into shorter parts, then upload it again.",
+        )
+
+
+def _clock(seconds: float) -> str:
+    minutes, seconds = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+
+
+async def register_uploaded_video(
+    db: Session,
+    upload: UploadFile,
+    settings: Settings,
+    owner_id: uuid.UUID,
+    camera_id: str | None = None,
+) -> Video:
+    original_filename, extension = checked_filename(upload.filename or "upload", settings)
 
     settings.upload_root.mkdir(parents=True, exist_ok=True)
     storage_path = settings.upload_root / f"{uuid.uuid4()}{extension}"
@@ -87,6 +120,7 @@ async def register_uploaded_video(
             camera_id=camera_id,
             size_bytes=bytes_written,
             content_sha256=content_digest.hexdigest(),
+            limit_duration=True,
         )
     except Exception:
         storage_path.unlink(missing_ok=True)
@@ -102,15 +136,36 @@ def register_video_from_path(
     camera_id: str | None = None,
     size_bytes: int | None = None,
     content_sha256: str | None = None,
+    limit_duration: bool = False,
 ) -> Video:
+    """``limit_duration`` is for files people upload; a saved live recording has no limit."""
+
     if not path.exists():
         raise FileNotFoundError(path)
 
     metadata = extract_video_metadata(path)
-    video = Video(
+    if limit_duration:
+        check_duration(metadata.duration_seconds, settings)
+    video = new_video(
+        settings, metadata, owner_id=owner_id, camera_id=camera_id,
+        original_filename=Path(original_filename).name, storage_path=str(path),
+        size_bytes=size_bytes if size_bytes is not None else path.stat().st_size,
+        content_sha256=content_sha256 or file_sha256(path),
+    )
+    db.add(video)
+    db.commit()
+    db.refresh(video)
+    return video
+
+
+def new_video(
+    settings: Settings, metadata: VideoMetadata, *, owner_id: uuid.UUID, camera_id: str | None,
+    original_filename: str, storage_path: str, size_bytes: int, content_sha256: str | None,
+) -> Video:
+    return Video(
         owner_id=owner_id,
-        original_filename=Path(original_filename).name,
-        storage_path=str(path),
+        original_filename=original_filename,
+        storage_path=storage_path,
         camera_id=camera_id,
         processing_status=VideoProcessingStatus.UPLOADED.value,
         fps=metadata.fps,
@@ -118,18 +173,14 @@ def register_video_from_path(
         height=metadata.height,
         duration_seconds=metadata.duration_seconds,
         codec=metadata.codec,
-        size_bytes=size_bytes if size_bytes is not None else path.stat().st_size,
-        content_sha256=content_sha256 or _sha256_file(path),
+        size_bytes=size_bytes,
+        content_sha256=content_sha256,
         viame_version=settings.viame_version,
         model_name=settings.model_name,
         model_version=settings.model_version,
         pipeline_name=str(settings.viame_tracker_pipeline),
         confidence_threshold=settings.min_fish_confidence,
     )
-    db.add(video)
-    db.commit()
-    db.refresh(video)
-    return video
 
 
 class ProcessingModelConflict(RuntimeError):
@@ -145,6 +196,9 @@ def _check_active_model(job: ProcessingJob, model: DetectionModel | None) -> Pro
 def enqueue_video_processing(
     db: Session, video_id: uuid.UUID, settings: Settings, model: DetectionModel | None = None,
 ) -> ProcessingJob:
+    if model is None and settings.job_queue_backend == "sqs":
+        # The only model in the Lambda image.
+        model = detection_models(settings)[LAMBDA_MODEL_ID]
     video = db.scalars(
         select(Video).where(Video.id == video_id).with_for_update()
     ).first()
@@ -153,7 +207,7 @@ def enqueue_video_processing(
 
     active_job = _active_job_for_video(db, video_id)
     if active_job is not None:
-        if not _processing_job_is_stale(active_job, settings):
+        if not processing_job_is_stale(active_job, settings):
             return _check_active_model(active_job, model)
         active_job.status = JobStatus.FAILED.value
         active_job.finished_at = _utc_now()
@@ -189,6 +243,8 @@ def enqueue_video_processing(
             return _check_active_model(active_job, model)
         raise
     db.refresh(job)
+    # After the commit: Lambda may receive the message before this line returns.
+    dispatch(db, job, settings)
     return job
 
 
@@ -203,7 +259,7 @@ def _active_job_for_video(db: Session, video_id: uuid.UUID) -> ProcessingJob | N
     ).first()
 
 
-def _processing_job_is_stale(job: ProcessingJob, settings: Settings) -> bool:
+def processing_job_is_stale(job: ProcessingJob, settings: Settings) -> bool:
     if job.status != JobStatus.PROCESSING.value:
         return False
     last_progress = job.heartbeat_at or job.started_at
@@ -218,7 +274,7 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def _sha256_file(path: Path) -> str:
+def file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(1024 * 1024), b""):
@@ -226,9 +282,17 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def extract_video_metadata(path: Path) -> VideoMetadata:
+def extract_video_metadata(path: Path | str) -> VideoMetadata:
+    """``path`` is a file, or a signed link to one, of which only the ends are read."""
+
+    remote = is_remote_link(path)
+    # A "video" can be a playlist that names other addresses. Over the network ffprobe
+    # may open real video containers only, or it would fetch whatever a stranger wrote.
+    restrictions = ["-protocol_whitelist", "https,http,tls,tcp",
+                    "-format_whitelist", "mov,matroska,webm,avi"] if remote else []
     command = [
         "ffprobe",
+        *restrictions,
         "-v",
         "error",
         "-select_streams",
@@ -240,7 +304,8 @@ def extract_video_metadata(path: Path) -> VideoMetadata:
         str(path),
     ]
     try:
-        completed = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+        completed = subprocess.run(command, capture_output=True, text=True,
+                                   timeout=60 if remote else 15, check=False)
     except (FileNotFoundError, subprocess.SubprocessError):
         return VideoMetadata()
 
@@ -261,6 +326,10 @@ def extract_video_metadata(path: Path) -> VideoMetadata:
         duration_seconds=_optional_float(fmt.get("duration")),
         codec=stream.get("codec_name"),
     )
+
+
+def is_remote_link(path: Path | str) -> bool:
+    return isinstance(path, str) and path.startswith(("https://", "http://"))
 
 
 def _parse_fps(value: str | None) -> float | None:

@@ -39,29 +39,20 @@
   --palette-green-tint: #e4eee6;
   --palette-green-edge: #4a6b53;
 
-  /* The frame: navigation rail, headline strip, and the line over the app bar. */
+  /* The frame: the navigation rail. */
   --frame-rail: #56657f;
-  --frame-strip: var(--slate-taupe);
-  --frame-line: var(--slate-blue);
   --gradient-meter: linear-gradient(to right, var(--palette-action), var(--slate-blue));
 
   --media-overlay: rgb(28 25 24 / 84%);
   --media-ink: #f3f1f1;
   --media-well: #1a1817;
 
-  /* --- Content surfaces. White, with pale warm greys for controls. -------- */
-  --surface: #ffffff;
+  /* --- Content surfaces. White cards on a pale grey ground. --------------- */
+  --surface: #f5f4f5;
   --surface-raised: #ffffff;
-  --surface-sunken: #f4f2f3;
+  --surface-sunken: #f7f5f6;
   --surface-hover: #efeded;
   --surface-active: #e2dfe0;
-  /*
-   * Section grounds. A page is not one ground with cards on it: bands of
-   * slightly different material carry the section rhythm, so a run of panels
-   * never has to do that work by multiplying borders.
-   */
-  --band: #ffffff;
-  --band-strong: #f4f2f3;
 
   /* --- Ink. Three tiers, every one of them AA on the surfaces above. ------ */
   --ink: #2a2625;
@@ -163,56 +154,59 @@
     ui-monospace, 'SF Mono', 'Cascadia Mono', 'Segoe UI Mono', 'Roboto Mono', Menlo,
     Consolas, monospace;
 
-  /* Steps sized for a console: nothing marketing-sized, each with its own leading. */
-  --text-2xs: 11px;
-  --leading-2xs: 14px;
-  --text-xs: 12px;
-  --leading-xs: 16px;
-  --text-sm: 13px;
-  --leading-sm: 18px;
-  --text-base: 14px;
-  --leading-base: 20px;
-  --text-md: 15px;
-  --leading-md: 22px;
-  --text-lg: 17px;
-  --leading-lg: 24px;
-  --text-xl: 20px;
-  --leading-xl: 27px;
-  /* KPI figures only. Kept under a 30px ceiling. */
-  --text-2xl: 26px;
-  --leading-2xl: 32px;
+  /* Each step carries its own leading. 14px is the working size; 12px is the floor. */
+  --text-2xs: 12px;
+  --leading-2xs: 16px;
+  --text-xs: 13px;
+  --leading-xs: 18px;
+  --text-sm: 14px;
+  --leading-sm: 20px;
+  --text-base: 15px;
+  --leading-base: 22px;
+  --text-md: 17px;
+  --leading-md: 24px;
+  --text-lg: 20px;
+  --leading-lg: 28px;
+  --text-xl: 24px;
+  --leading-xl: 32px;
+  /* Headline figures only. */
+  --text-2xl: 34px;
+  --leading-2xl: 42px;
+
+  /* Figures share the text face, with tabular digits so columns line up. */
+  --font-num: var(--font-text);
 
   --weight-normal: 400;
   --weight-medium: 500;
   --weight-strong: 600;
 
-  /* Small caps labels above figures and section eyebrows. */
-  --tracking-label: 0.06em;
+  /* Labels above figures. */
+  --tracking-label: 0;
 
-  /* An 8px scale used with rhythm: related at 8, groups at 24, sections at 40. */
+  /* Related things at 10, card padding at 28, cards and sections apart at 32. */
   --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-10: 40px;
-  --space-12: 48px;
+  --space-2: 10px;
+  --space-3: 14px;
+  --space-4: 20px;
+  --space-5: 28px;
+  --space-6: 32px;
+  --space-8: 40px;
+  --space-10: 52px;
+  --space-12: 72px;
 
-  --radius-control: 5px;
-  --radius-panel: 6px;
-  --radius-popup: 8px;
+  --radius-control: 8px;
+  --radius-panel: 14px;
+  --radius-popup: 14px;
   --radius-region: 0;
 
-  --row-height: 36px;
-  --row-height-media: 44px;
-  --control-height: 32px;
-  --control-height-sm: 26px;
-  --rail-width: 232px;
-  --rail-width-collapsed: 56px;
-  --appbar-height: 56px;
-  --content-max: 1760px;
+  --row-height: 64px;
+  --row-height-media: 64px;
+  --control-height: 40px;
+  --control-height-sm: 34px;
+  --rail-width: 248px;
+  --rail-width-collapsed: 72px;
+  --appbar-height: 72px;
+  --content-max: 1440px;
 
   --motion-fast: 110ms;
   --motion: 160ms;
@@ -222,7 +216,7 @@
 
   /* Elevation: portals, and the one edge where the spine meets the content. */
   --shadow-popup: 0 8px 24px rgb(42 38 37 / 14%), 0 1px 3px rgb(42 38 37 / 10%);
-  --shadow-panel: 0 1px 2px rgb(42 38 37 / 4%);
+  --shadow-panel: 0 1px 2px rgb(42 38 37 / 4%), 0 6px 24px rgb(42 38 37 / 4%);
   --shadow-spine: 1px 0 0 rgb(42 38 37 / 8%);
 }
 
@@ -239,9 +233,7 @@
     --surface-sunken: #1b1919;
     --surface-hover: #393433;
     --surface-active: #47413f;
-    --band: #1e1b1b;
-    --band-strong: #191717;
-
+    
     --ink: var(--slate-mist);
     --ink-muted: #c2bbb9;
     --ink-faint: #aea5a2;
@@ -251,8 +243,6 @@
     --hairline-strong: #6e6663;
 
     --frame-rail: #434e62;
-
-    --frame-strip: #3d3735;
 
     --brand-mark: var(--chrome-action);
     --gradient-meter: linear-gradient(to right, var(--slate-blue), var(--chrome-action));
@@ -308,8 +298,6 @@
   --surface-sunken: #1b1919;
   --surface-hover: #393433;
   --surface-active: #47413f;
-  --band: #1e1b1b;
-  --band-strong: #191717;
 
   --ink: var(--slate-mist);
   --ink-muted: #c2bbb9;
@@ -321,7 +309,6 @@
 
   --frame-rail: #434e62;
 
-  --frame-strip: #3d3735;
 
   --brand-mark: var(--chrome-action);
   --gradient-meter: linear-gradient(to right, var(--slate-blue), var(--chrome-action));

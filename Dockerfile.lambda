@@ -1,0 +1,47 @@
+# The Lambda function that runs detection: SmartBay Round 3 (RF-DETR Nano) and nothing
+# else. No VIAME, no other weights, so it is a fraction of the size of the GPU worker.
+#
+# The weights are not in Git and .dockerignore hides data/, so their folder is passed
+# separately. From the project folder (one line):
+#   docker build -f Dockerfile.lambda -t aithne-lambda
+#     --build-context weights=data/outputs/smartbay-rounds/round-3-train/models/rfdetr-nano-round-3-train/train .
+#
+# Lambda accepts one platform per image: add --provenance=false when building to push.
+
+# AWS's own GPU image for Lambda: PyTorch, CUDA, FFmpeg, OpenCV and the Lambda runtime.
+# Pinned, because a different PyTorch could change what the model finds.
+FROM public.ecr.aws/lambda/deep-learning-containers/pytorch:cuda-v1.0.22
+
+WORKDIR /var/task
+
+# torch, torchvision, numpy, opencv and transformers stay exactly as AWS built them:
+# the constraints file makes pip fail rather than replace one.
+COPY deploy/aws/lambda-requirements.txt /tmp/requirements.txt
+RUN pip freeze | grep -iE '^(torch|torchvision|numpy|opencv-python-headless|transformers)==' > /tmp/keep.txt \
+    && pip install --no-cache-dir --constraint /tmp/keep.txt -r /tmp/requirements.txt \
+    && pip install --no-cache-dir --no-deps ultralytics==8.4.175 \
+    && rm /tmp/requirements.txt /tmp/keep.txt
+
+COPY --from=weights checkpoint_best_total.pth /opt/models/smartbay-round-3.pth
+RUN echo "963efccf08303d8e228ebc78437f6fcb8340f22da0914d68b105acc5c7203d4a  /opt/models/smartbay-round-3.pth" | sha256sum -c - \
+    && chmod 0444 /opt/models/smartbay-round-3.pth
+
+COPY LICENSE_NOTES.md ./
+COPY app ./app
+
+# /tmp is the only place a Lambda function can write.
+# Two threads for the two processors in deploy/aws/function.json. Left to itself PyTorch
+# starts one per processor of the whole machine, and detection ran at a quarter of the speed.
+ENV PYTHONPATH=/var/task:/var/runtime \
+    ENVIRONMENT=production \
+    VIAME_MOCK=false \
+    DEPLOYMENT_MODE=gpu \
+    DETECTION_MODELS_ENABLED=true \
+    SMARTBAY_ROUND_3_CHECKPOINT=/opt/models/smartbay-round-3.pth \
+    STORAGE_BACKEND=s3 \
+    WORKER_HEARTBEAT_SECONDS=20 \
+    OMP_NUM_THREADS=2 \
+    HOME=/tmp MPLCONFIGDIR=/tmp/matplotlib XDG_CACHE_HOME=/tmp/cache \
+    HF_HUB_OFFLINE=1 YOLO_OFFLINE=true YOLO_AUTOINSTALL=false
+
+CMD ["app.workers.lambda_handler.handler"]

@@ -1,117 +1,39 @@
-/*
- * Live monitoring: one instrument, then the record of what went past it.
- *
- * The console is a single dark slab — toolbar, footage, counts, lag line —
- * running edge to edge on a dark taupe ground. Inside it every
- * semantic token is remapped to the chrome family, so the selects, number
- * fields, buttons and the activity chart adapt without a second set of rules.
- * Nothing inside the slab is a card; the parts are divided by hairlines.
- */
+/* Live monitoring: controls, footage with its counts, then the fish seen. */
 
-.console {
-  /* Escape the page gutter: the instrument reaches the workspace edges. */
-  margin: calc(var(--space-5) * -1) calc(var(--space-5) * -1) 0;
+.controls {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  background: var(--chrome);
-  color: var(--chrome-ink);
-  border-bottom: 1px solid var(--chrome-hairline);
-
-  --surface: var(--chrome);
-  --surface-raised: var(--chrome-raised);
-  --surface-sunken: var(--chrome);
-  --surface-hover: var(--chrome-hover);
-  --surface-active: var(--chrome-active);
-  --ink: var(--chrome-ink);
-  --ink-muted: var(--chrome-ink-muted);
-  --ink-faint: var(--chrome-ink-faint);
-  --hairline: var(--chrome-hairline);
-  --hairline-strong: var(--chrome-hairline-strong);
-  --accent: var(--chrome-action);
-  --accent-hover: var(--chrome-action-hover);
-  --accent-active: var(--chrome-action-active);
-  --accent-quiet: var(--chrome-action-quiet);
-  --accent-quiet-hover: var(--chrome-hover);
-  --accent-ink: var(--chrome-action-ink);
-  --focus-ring: var(--chrome-action);
-  --gradient-meter: linear-gradient(to right, var(--slate-blue), var(--chrome-action));
-  --selection: var(--chrome-hover);
-  --chart-1: var(--chrome-action);
-  --chart-1-hover: var(--chrome-action-hover);
-  --chart-2: var(--chrome-accent);
-  --chart-3: var(--slate-greige);
-  --chart-4: var(--chrome-status-flagged);
-  --chart-5: var(--chrome-ink-faint);
-  --chart-muted: var(--chrome-hairline-strong);
-  --chart-grid: var(--chrome-hairline);
-  --chart-track: var(--chrome-raised);
-  --status-uploaded: var(--chrome-ink-muted);
-  --status-uploaded-bg: var(--chrome-raised);
-  --status-queued: #c9b483;
-  --status-queued-bg: #322d1f;
-  --status-processing: #bdc6a0;
-  --status-processing-bg: #2c3624;
-  --status-completed: var(--chrome-status-completed);
-  --status-completed-bg: #253a28;
-  --status-failed: var(--chrome-status-failed);
-  --status-failed-bg: #392823;
-  --status-flagged: var(--chrome-status-flagged);
-  --status-flagged-bg: #362d20;
-  --status-uploaded-edge: var(--chrome-ink-faint);
-  --status-queued-edge: var(--chrome-ink-faint);
-  --status-processing-edge: var(--chrome-status-completed);
-  --status-completed-edge: var(--chrome-status-completed);
-  --status-failed-edge: var(--chrome-status-failed);
-  --status-flagged-edge: var(--chrome-status-flagged);
-  --shadow-panel: none;
+  background: var(--surface-raised);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-panel);
+  overflow: hidden;
 }
-
-/* --- The camera toolbar ----------------------------------------------------- */
 
 .toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--chrome-hairline);
-  flex: none;
-}
-
-/* A rule between the camera choice and the identification settings. */
-.toolbarRule {
-  width: 1px;
-  align-self: stretch;
-  margin-block: 2px;
-  background: var(--chrome-hairline);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
 }
 
 .toolbarNote {
-  max-width: 34ch;
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--chrome-ink-faint);
+  max-width: 44ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
 }
 
-.toolbarGuard {
-  margin-left: auto;
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--chrome-ink-faint);
-  text-align: right;
+.speciesSettings {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-2) var(--space-2);
 }
 
-/* --- The camera directory ---------------------------------------------------- */
+/* --- The camera directory: every camera, closed until asked for. ------------- */
 
-/*
- * Seventeen cameras, most of them duty-cycled, so this is a register rather than
- * a set of cards: one hairline-separated row each, collapsed by default because
- * the footage below it is what the screen is for.
- */
 .directory {
-  flex: none;
-  border-bottom: 1px solid var(--chrome-hairline);
+  border-top: 1px solid var(--hairline);
 }
 
 .directoryToggle {
@@ -119,17 +41,18 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: var(--space-2) var(--space-5);
+  padding: var(--space-3) var(--space-5);
   background: none;
   border: 0;
   font: inherit;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
-  color: var(--chrome-ink-muted);
+  color: var(--ink);
 }
 
 .directoryToggle:hover {
-  background: var(--chrome-hover);
+  background: var(--surface-hover);
 }
 
 .directoryToggle:focus-visible {
@@ -139,7 +62,7 @@
 
 .directoryChevron {
   flex: none;
-  color: var(--chrome-ink-faint);
+  color: var(--ink-faint);
   transition: transform 140ms var(--ease-out);
 }
 
@@ -148,11 +71,11 @@
 }
 
 .directoryCount {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
-  color: var(--chrome-ink-faint);
+  color: var(--ink-faint);
 }
 
 .cameraList {
@@ -161,7 +84,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--chrome-hairline);
+  border-top: 1px solid var(--hairline);
   /* Long enough to scan, short enough that the footage stays on screen. */
   max-height: 46vh;
   overflow-y: auto;
@@ -173,11 +96,11 @@
      wider share; both truncate with the full text on hover. */
   grid-template-columns: minmax(0, 1.5fr) 5.5rem minmax(0, 1fr) minmax(0, 1.5fr) auto;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-5);
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
-  border-bottom: 1px solid var(--chrome-hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .cameraRow:last-child {
@@ -190,11 +113,11 @@
   align-items: baseline;
   gap: var(--space-2);
   min-width: 0;
-  color: var(--chrome-ink);
+  color: var(--ink);
 }
 
 .cameraWhere {
-  color: var(--chrome-ink-faint);
+  color: var(--ink-faint);
 }
 
 .cameraState {
@@ -202,12 +125,11 @@
   line-height: var(--leading-2xs);
   font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--chrome-ink-faint);
+  color: var(--ink-faint);
 }
 
 .cameraRow[data-state='live'] .cameraState {
-  color: var(--chrome-status-completed);
+  color: var(--status-completed);
 }
 
 .cameraDetail,
@@ -216,33 +138,44 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--chrome-ink-faint);
+  color: var(--ink-faint);
 }
 
 .cameraLink {
   justify-self: end;
   white-space: nowrap;
-  color: var(--chrome-action);
+  color: var(--accent);
 }
 
 /* --- Footage and counts ----------------------------------------------------- */
 
 .body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 292px;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--space-5);
+  align-items: start;
+  min-width: 0;
+}
+
+.footage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
   min-width: 0;
 }
 
 .stage {
   position: relative;
   min-width: 0;
+  border-radius: var(--radius-panel);
   background: var(--media-well);
+  overflow: hidden;
+  --chart-track: var(--chrome-raised);
+  --chart-1: var(--chrome-action);
 }
 
 .player {
   width: 100%;
-  /* The footage is the hero: it takes the height the window will give it. */
-  max-height: calc(100vh - 320px);
   aspect-ratio: 16 / 9;
   object-fit: contain;
   background: var(--media-well);
@@ -258,7 +191,6 @@
   gap: var(--space-3);
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: calc(100vh - 320px);
   color: var(--chrome-ink-faint);
   font-size: var(--text-sm);
   text-align: center;
@@ -273,12 +205,13 @@
 /* The overlay label: understated, readable on any frame, never a badge. */
 .stageLabel {
   position: absolute;
-  left: 0;
-  bottom: 0;
+  left: var(--space-3);
+  bottom: var(--space-3);
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 4px var(--space-2);
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-control);
   background: var(--media-overlay);
   color: var(--media-ink);
   font-size: var(--text-xs);
@@ -291,7 +224,6 @@
 .liveWord {
   font-size: var(--text-2xs);
   letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
   color: var(--chrome-status-failed);
 }
 
@@ -300,36 +232,31 @@
 .side {
   display: flex;
   flex-direction: column;
+  gap: var(--space-5);
   min-width: 0;
-  border-left: 1px solid var(--chrome-hairline);
-}
-
-.sidePad {
-  padding: var(--space-4);
+  padding: var(--space-5);
+  background: var(--surface-raised);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-panel);
 }
 
 .sideIdle {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-5) var(--space-4);
 }
 
 .sideIdleBody {
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--chrome-ink-faint);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
 }
 
-/*
- * Three figures stacked as rows with rules between them. In a column this
- * narrow, cards wrap two-and-one and the orphan reads as a mistake.
- */
 .stats {
   display: flex;
   flex-direction: column;
+  gap: var(--space-4);
   margin: 0;
-  flex: none;
 }
 
 .stat {
@@ -337,49 +264,41 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--chrome-hairline);
 }
 
 .statLabel {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--chrome-ink-faint);
+  gap: 2px;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
 }
 
 .statNote {
-  letter-spacing: 0;
-  text-transform: none;
-  font-weight: var(--weight-normal);
-  color: var(--chrome-ink-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-faint);
 }
 
 .statValue {
   margin: 0;
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
   letter-spacing: -0.02em;
-  color: var(--chrome-ink);
 }
 
 /* A figure that is currently moving takes the accent; the rest stay ink. */
 .stat[data-live] .statValue {
-  color: var(--chrome-accent);
+  color: var(--accent);
 }
 
 .activity {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--hairline);
   min-width: 0;
 }
 
@@ -390,46 +309,41 @@
   gap: var(--space-3);
 }
 
-/*
- * The activity plot is a trace, not a chart: a fixed short height keeps it
- * reading as an instrument line whether the column is 292px or the full width.
- */
+.activityTitle {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-strong);
+}
+
+/* A trace, not a chart: short at any width. */
 .activity svg {
   height: 128px;
 }
 
 .activityRange {
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  color: var(--chrome-ink-faint);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-faint);
 }
 
-/* --- The lag line ----------------------------------------------------------- */
+/* --- The line under the footage ---------------------------------------------- */
 
 .statusLine {
   display: flex;
   align-items: center;
-  gap: var(--space-1) var(--space-4);
+  gap: var(--space-1) var(--space-5);
   flex-wrap: wrap;
-  padding: var(--space-2) var(--space-5);
-  border-top: 1px solid var(--chrome-hairline);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--chrome-ink-faint);
-  flex: none;
-}
-
-.statusLine[data-running] {
-  color: var(--chrome-ink-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
 }
 
 .lag {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .lagNote {
-  color: var(--chrome-accent);
+  color: var(--accent);
 }
 
 /* --- Finalised histories ----------------------------------------------------- */
@@ -438,17 +352,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: var(--space-3);
-  padding-bottom: var(--space-5);
-  margin-bottom: var(--space-5);
-  border-bottom: 1px solid var(--hairline);
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
 }
 
-.shownCount {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-xs);
-  color: var(--ink-muted);
+.galleryMore {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-6);
 }
 
 /* --- Species identification --------------------------------------------------- */
@@ -467,7 +378,7 @@
   /* The name column carries a reference portrait, so the row centres on it. */
   align-items: center;
   font-size: var(--text-sm);
-  padding: var(--space-2) 0;
+  padding: var(--space-3) 0;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -487,7 +398,7 @@
 
 .speciesCount {
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-xs);
   color: var(--ink-muted);
@@ -508,69 +419,27 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .side {
-    border-left: 0;
-    border-top: 1px solid var(--chrome-hairline);
-  }
-
-  /* Stacked, the counts read better as a strip than as a tall column. */
   .stats {
     flex-direction: row;
     flex-wrap: wrap;
+    gap: var(--space-5);
   }
 
   .stat {
     flex: 1 1 180px;
-    border-bottom: 0;
-    border-right: 1px solid var(--chrome-hairline);
-  }
-
-  .stat:last-child {
-    border-right: 0;
-  }
-
-  .activity {
-    border-top: 1px solid var(--chrome-hairline);
-  }
-
-  .player,
-  .placeholder {
-    max-height: none;
   }
 }
 
 @media (max-width: 900px) {
   /* Stacked, a row keeps the name and the state together and drops the rest. */
   .cameraRow {
-    grid-template-columns: 8px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 2px;
   }
 
   .cameraDetail,
   .cameraCredit {
-    grid-column: 2 / -1;
+    grid-column: 1 / -1;
   }
 
-  .cameraLink {
-    grid-row: 1;
-  }
-}
-
-@media (max-width: 1000px) {
-  .console {
-    margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) 0;
-  }
-
-  .toolbar,
-  .statusLine,
-  .directoryToggle,
-  .cameraRow {
-    padding-inline: var(--space-4);
-  }
-
-  .toolbarGuard {
-    margin-left: 0;
-    text-align: left;
-    flex-basis: 100%;
-  }
 }

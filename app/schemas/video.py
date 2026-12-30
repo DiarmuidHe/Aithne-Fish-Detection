@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.job import JobRead
 
@@ -94,3 +94,29 @@ class VideoAnnotationRead(BaseModel):
     height: int
     frame_count: int
     url: str
+
+
+class UploadOptions(BaseModel):
+    """``direct`` means the browser sends the file to S3 instead of to POST /videos."""
+
+    direct: bool
+    max_bytes: int
+    max_duration_seconds: float | None
+    extensions: list[str]
+
+
+class UploadStart(BaseModel):
+    filename: str = Field(min_length=1, max_length=512)
+    size_bytes: int = Field(ge=0)
+
+
+class UploadTicket(BaseModel):
+    upload_id: uuid.UUID
+    url: str
+    fields: dict[str, str]
+    expires_in: int
+
+
+class UploadComplete(BaseModel):
+    filename: str = Field(min_length=1, max_length=512)
+    camera_id: str | None = Field(default=None, max_length=128)

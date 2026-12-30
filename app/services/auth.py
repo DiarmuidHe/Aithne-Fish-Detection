@@ -32,6 +32,9 @@ ISSUER = "aithne"
 AUDIENCE = "aithne-web"
 MIN_SECRET_LENGTH = 32
 
+ROLES = ("user", "developer", "admin")
+DEVELOPER_ROLES = frozenset({"developer", "admin"})
+
 USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,63}")
 MIN_PASSWORD_LENGTH = 12
 # Bounds the work an unauthenticated caller can ask of the hasher.

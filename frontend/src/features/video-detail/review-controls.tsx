@@ -16,8 +16,8 @@ import { UNDO_TIMEOUT, useToast } from '@/components/base/toast';
 import { plural } from '@/lib/format';
 
 export const REVIEW_DECISIONS: { value: ReviewState; label: string; title: string }[] = [
-  { value: 'unreviewed', label: 'Unrev', title: 'Unreviewed — keep the threshold decision' },
-  { value: 'reviewed', label: 'Rev', title: 'Reviewed — looked at, threshold decision stands' },
+  { value: 'unreviewed', label: 'Unreviewed', title: 'Unreviewed — keep the threshold decision' },
+  { value: 'reviewed', label: 'Reviewed', title: 'Reviewed — looked at, threshold decision stands' },
   { value: 'accepted', label: 'Accept', title: 'Accepted — count this fish whatever the threshold says' },
   { value: 'rejected', label: 'Reject', title: 'Rejected — do not count this fish' },
   { value: 'needs-review', label: 'Flag', title: 'Needs review — excluded until someone decides' },

@@ -1,0 +1,8 @@
+{
+  "FunctionName": "aithne-detect",
+  "Qualifier": "$LATEST.PUBLISHED",
+  "FunctionScalingConfig": {
+    "MinExecutionEnvironments": 0,
+    "MaxExecutionEnvironments": 1
+  }
+}

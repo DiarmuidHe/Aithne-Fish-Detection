@@ -11,20 +11,21 @@ import json
 import logging
 import os
 import shutil
+import time
 import uuid
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Iterable, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import FishDetection, FishTrack, Video, utc_now
-from app.services import video_media
+from app.services import storage as media_storage, video_media
 from app.services.video_media import MEDIA_TYPE_MP4
 
 CLIP_DIRECTORY_NAME = "clips"
@@ -133,21 +134,26 @@ def generate_track_clips(
     if not tracks:
         return []
 
-    source_path = Path(video.storage_path)
-    if not source_path.is_file():
+    remote = media_storage.is_remote(video.storage_path)
+    if not remote and not Path(video.storage_path).is_file():
         raise ClipSourceVideoMissingError()
 
+    stored = stored_clips(video.id, settings)
     results: list[TrackClipResult] = []
     pending: list[FishTrack] = []
     for track in tracks:
-        cached = None if refresh else existing_clip(track, settings)
+        cached = None if refresh else existing_clip(track, settings, stored)
         if cached is None:
             pending.append(track)
         else:
             results.append(cached)
 
     if pending:
-        results.extend(_render_clips(db, video, pending, source_path, settings))
+        try:
+            with media_storage.local_copy(video.storage_path, settings) as source_path:
+                results.extend(_render_clips(db, video, pending, source_path, settings))
+        except media_storage.ObjectMissing as exc:
+            raise ClipSourceVideoMissingError() from exc
 
     order = {track.id: index for index, track in enumerate(tracks)}
     return sorted(results, key=lambda result: order[result.track_id])
@@ -166,12 +172,42 @@ def generate_track_clip(
     return results[0]
 
 
-def existing_clip(track: FishTrack, settings: Settings) -> TrackClipResult | None:
-    """Return the cached clip for a track, or ``None`` when it must be rendered."""
+def clip_key(video_id: uuid.UUID, name: str) -> str:
+    return f"{media_storage.CLIPS}/{video_id}/{name}"
+
+
+def stored_clips(video_id: uuid.UUID, settings: Settings) -> dict[str, int] | None:
+    """What the bucket holds for a video, listed once rather than asked per track."""
+
+    storage = media_storage.storage_for(settings)
+    return storage.list(clip_key(video_id, "")) if storage else None
+
+
+def existing_clip(track: FishTrack, settings: Settings,
+                  stored: dict[str, int] | None = None) -> TrackClipResult | None:
+    """Return the cached clip for a track, or ``None`` when it must be rendered.
+
+    ``stored`` is ``stored_clips`` for the video, for a caller asking about many tracks.
+    """
 
     clip_path, metadata_path = clip_paths(track.video_id, track.id, settings)
-    if not clip_path.is_file() or not metadata_path.is_file():
+    storage = media_storage.storage_for(settings)
+    if storage:
+        clip, metadata = (clip_key(track.video_id, path.name) for path in (clip_path, metadata_path))
+        stored = storage.list(clip_key(track.video_id, f"{track.id}.")) if stored is None else stored
+        if clip not in stored or metadata not in stored:
+            return None
+        size_bytes = stored[clip]
+        if not metadata_path.is_file():
+            # The small description is kept on this disk after the first read.
+            metadata_path.parent.mkdir(parents=True, exist_ok=True)
+            partial = metadata_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+            storage.fetch(metadata, partial)
+            os.replace(partial, metadata_path)
+    elif not clip_path.is_file() or not metadata_path.is_file():
         return None
+    else:
+        size_bytes = clip_path.stat().st_size
     try:
         payload = json.loads(metadata_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
@@ -184,7 +220,7 @@ def existing_clip(track: FishTrack, settings: Settings) -> TrackClipResult | Non
             species=payload["species"],
             path=clip_path,
             media_type=MEDIA_TYPE_MP4,
-            size_bytes=clip_path.stat().st_size,
+            size_bytes=size_bytes,
             fps=float(payload["fps"]),
             width=int(payload["width"]),
             height=int(payload["height"]),
@@ -200,13 +236,42 @@ def existing_clip(track: FishTrack, settings: Settings) -> TrackClipResult | Non
         return None
 
 
-def get_clip_path(track: FishTrack, settings: Settings) -> Path:
+def get_clip_path(track: FishTrack, settings: Settings) -> Path | str:
+    """Where the clip can be read from: a file, or its place in the bucket."""
+
     clip_path, metadata_path = clip_paths(track.video_id, track.id, settings)
+    if storage := media_storage.storage_for(settings):
+        key = clip_key(track.video_id, clip_path.name)
+        if storage.head(key) is None:
+            raise ClipNotGeneratedError()
+        return storage.location(key)
     if not metadata_path.is_file():
         raise ClipNotGeneratedError()
     if not clip_path.is_file():
         raise ClipUnavailableError()
     return clip_path
+
+
+_bucket_counts: tuple[float, str, dict[str, int]] | None = None
+BUCKET_COUNT_SECONDS = 30.0
+
+
+def count_clips(video_ids: Iterable[uuid.UUID], settings: Settings) -> dict[uuid.UUID, int]:
+    """Clips already cut, per video. One listing covers every video in the bucket."""
+
+    global _bucket_counts
+    storage = media_storage.storage_for(settings)
+    if storage is None:
+        return {video_id: count_track_clips(video_id, settings) for video_id in video_ids}
+    cached = _bucket_counts
+    if cached is None or cached[1] != storage.bucket or cached[0] < time.monotonic():
+        counts: dict[str, int] = defaultdict(int)
+        for key in storage.list(f"{media_storage.CLIPS}/"):
+            if key.endswith(".mp4"):
+                counts[key.split("/")[1]] += 1
+        cached = (time.monotonic() + BUCKET_COUNT_SECONDS, storage.bucket, dict(counts))
+        _bucket_counts = cached
+    return {video_id: cached[2].get(str(video_id), 0) for video_id in video_ids}
 
 
 def count_track_clips(video_id: uuid.UUID, settings: Settings) -> int:
@@ -222,6 +287,14 @@ def count_track_clips(video_id: uuid.UUID, settings: Settings) -> int:
 def remove_video_clips(video_id: uuid.UUID, settings: Settings) -> None:
     """Drop cached clips whose tracks are about to be replaced by a new run."""
 
+    global _bucket_counts
+    if storage := media_storage.storage_for(settings):
+        try:
+            storage.delete(*storage.list(clip_key(video_id, "")),
+                           *storage.list(f"{media_storage.THUMBNAILS}/{video_id}/"))
+        except media_storage.StorageError:
+            logger.warning("could not remove stored fish clips video_id=%s", video_id)
+        _bucket_counts = None
     directory = video_clip_directory(video_id, settings)
     if not directory.is_dir():
         return
@@ -405,6 +478,18 @@ def _finalize_clip(
         video_media.remove_file(clip_path)
         raise ClipWriteError() from exc
 
+    size_bytes = clip_path.stat().st_size
+    if storage := media_storage.storage_for(settings):
+        global _bucket_counts
+        try:
+            for path in (clip_path, metadata_path):
+                storage.put_file(path, clip_key(video.id, path.name))
+        except media_storage.StorageError as exc:
+            raise ClipWriteError() from exc
+        finally:
+            video_media.remove_file(clip_path)
+        _bucket_counts = None
+
     return TrackClipResult(
         track_id=plan.track_id,
         video_id=video.id,
@@ -412,7 +497,7 @@ def _finalize_clip(
         species=plan.species,
         path=clip_path,
         media_type=MEDIA_TYPE_MP4,
-        size_bytes=clip_path.stat().st_size,
+        size_bytes=size_bytes,
         fps=fps,
         width=plan.width,
         height=plan.height,

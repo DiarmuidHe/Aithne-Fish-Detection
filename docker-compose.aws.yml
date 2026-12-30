@@ -1,0 +1,86 @@
+# The website, API and login on one small EC2 server. Use it alone, not on top of
+# docker-compose.yml: the database is RDS, files are in S3 and detection runs on Lambda.
+#   docker compose -f docker-compose.aws.yml up -d --build
+# See docs/deployment-aws.md.
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SITE_DOMAIN: "${SITE_DOMAIN:?Set SITE_DOMAIN in .env to the hostname people will visit}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: production
+      JWT_SECRET: "${JWT_SECRET:?Set JWT_SECRET in .env (openssl rand -hex 32)}"
+      SESSION_MAX_HOURS: "${SESSION_MAX_HOURS:-12}"
+      SESSION_IDLE_MINUTES: "${SESSION_IDLE_MINUTES:-120}"
+      # localhost is for the container's own health check.
+      ALLOWED_HOSTS: "${SITE_DOMAIN},localhost"
+      # Safe only because the proxy is the one thing that can connect to this port.
+      FORWARDED_ALLOW_IPS: "*"
+      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL in .env to the RDS database, ending in ?sslmode=require}"
+      AUTO_CREATE_TABLES: "false"
+
+      # No AWS keys here: they come from the server's IAM role.
+      AWS_REGION: "${AWS_REGION:?Set AWS_REGION in .env, for example eu-west-1}"
+      STORAGE_BACKEND: s3
+      S3_BUCKET: "${S3_BUCKET:?Set S3_BUCKET in .env}"
+      S3_LINK_SECONDS: "${S3_LINK_SECONDS:-900}"
+      S3_UPLOAD_LINK_SECONDS: "${S3_UPLOAD_LINK_SECONDS:-3600}"
+      JOB_QUEUE_BACKEND: sqs
+      SQS_QUEUE_URL: "${SQS_QUEUE_URL:?Set SQS_QUEUE_URL in .env}"
+      MAX_UPLOAD_BYTES: "${MAX_UPLOAD_BYTES:-2147483648}"
+      MAX_UPLOAD_DURATION_SECONDS: "${MAX_UPLOAD_DURATION_SECONDS:-600}"
+      MIN_FISH_CONFIDENCE: "${MIN_FISH_CONFIDENCE:-0.60}"
+
+      DEPLOYMENT_MODE: gpu
+      VIAME_MOCK: "false"
+      # Live cameras need a worker with a GPU running all the time.
+      LIVE_MONITOR_ENABLED: "false"
+      CVAT_DEV_MODE: "false"
+
+      UPLOAD_ROOT: /data/uploads
+      JOB_ROOT: /data/jobs
+      OUTPUT_ROOT: /data/outputs
+      SPECIES_REFERENCE_ROOT: /data/species-reference
+      SPECIES_REFERENCE_ENABLED: "${SPECIES_REFERENCE_ENABLED:-true}"
+      FISHIAL_ENABLED: "${FISHIAL_ENABLED:-false}"
+      FISHIAL_CLIENT_ID: "${FISHIAL_CLIENT_ID:-}"
+      FISHIAL_CLIENT_SECRET: "${FISHIAL_CLIENT_SECRET:-}"
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

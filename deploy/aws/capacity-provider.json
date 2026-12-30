@@ -1,0 +1,17 @@
+{
+  "CapacityProviderName": "aithne-gpu",
+  "VpcConfig": {
+    "SubnetIds": ["SUBNET_ID_1", "SUBNET_ID_2"],
+    "SecurityGroupIds": ["LAMBDA_SECURITY_GROUP_ID"]
+  },
+  "PermissionsConfig": {
+    "CapacityProviderOperatorRoleArn": "arn:aws:iam::ACCOUNT_ID:role/aithne-lambda-operator"
+  },
+  "InstanceRequirements": {
+    "Architectures": ["x86_64"],
+    "AllowedInstanceTypes": ["g4dn.xlarge", "g4dn.2xlarge", "g5.xlarge", "g5.2xlarge", "g6.xlarge", "g6.2xlarge"]
+  },
+  "CapacityProviderScalingConfig": {
+    "MaxVCpuCount": 8
+  }
+}

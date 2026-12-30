@@ -16,9 +16,8 @@
   grid-template-columns: var(--rail-width-collapsed) minmax(0, 1fr);
 }
 
-/* Light ink over the slate blue rail and the taupe strip, in both themes. */
-.rail,
-.metricRow[data-tone='console'] {
+/* Light ink over the slate blue rail, in both themes. */
+.rail {
   --chrome-ink: #ffffff;
   --chrome-ink-muted: #f1eeee;
   --chrome-ink-faint: #e9e6e7;
@@ -47,9 +46,8 @@
   align-items: center;
   gap: var(--space-2);
   height: var(--appbar-height);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   flex: none;
-  border-bottom: 1px solid var(--rail-hairline);
 }
 
 .brandLink {
@@ -79,21 +77,13 @@
 }
 
 .brandName {
-  font-size: var(--text-sm);
-  line-height: 16px;
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
   font-weight: var(--weight-strong);
   letter-spacing: -0.005em;
   white-space: nowrap;
 }
 
-.brandSub {
-  font-size: var(--text-2xs);
-  line-height: 14px;
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--chrome-ink-faint);
-  white-space: nowrap;
-}
 
 /* --- Rail navigation ------------------------------------------------------ */
 
@@ -101,7 +91,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding: var(--space-4) var(--space-2);
+  padding: var(--space-4) var(--space-3);
   overflow-y: auto;
   min-height: 0;
 }
@@ -109,19 +99,7 @@
 .navGroup {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-}
-
-.navGroupLabel {
-  padding: 0 var(--space-2) var(--space-2);
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--chrome-ink-faint);
-  white-space: nowrap;
-  overflow: hidden;
+  gap: 6px;
 }
 
 .navItem {
@@ -129,8 +107,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  height: 34px;
-  padding: 0 var(--space-2);
+  height: 44px;
+  padding: 0 var(--space-3);
   border-radius: var(--radius-control);
   color: var(--chrome-ink-muted);
   font-size: var(--text-sm);
@@ -194,7 +172,7 @@
 }
 
 .navCount {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-2xs);
   color: var(--chrome-ink-faint);
@@ -263,14 +241,6 @@
   pointer-events: none;
 }
 
-.shell[data-collapsed] .navGroupLabel {
-  height: 1px;
-  padding: 0;
-  margin-bottom: var(--space-1);
-  background: var(--rail-hairline);
-  color: transparent;
-}
-
 .shell[data-collapsed] .brand,
 .shell[data-collapsed] .navItem,
 .shell[data-collapsed] .health {
@@ -295,18 +265,10 @@
   justify-content: space-between;
   gap: var(--space-4);
   height: var(--appbar-height);
-  padding: 0 var(--space-5) 0 var(--space-3);
+  padding: 0 var(--space-5) 0 var(--space-4);
   flex: none;
   background: var(--surface-raised);
   border-bottom: 1px solid var(--hairline);
-}
-
-.appBar::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 3px;
-  background: var(--frame-line);
 }
 
 /*
@@ -318,8 +280,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   flex: none;
   border: 0;
   border-radius: var(--radius-control);
@@ -488,7 +450,8 @@
 .pageInner {
   width: 100%;
   max-width: var(--content-max);
-  padding: var(--space-5) var(--space-5) var(--space-12);
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-6) var(--space-12);
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -532,7 +495,7 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .sectionHeader {
@@ -550,12 +513,9 @@
 }
 
 .sectionTitle {
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--ink-faint);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+  font-weight: var(--weight-strong);
 }
 
 .sectionNote {
@@ -564,270 +524,93 @@
   color: var(--ink-muted);
 }
 
+/*
+ * The card. White on the grey ground, with its own padding and a heading; the
+ * space between cards does the separating, so nothing inside needs a border.
+ */
 .panel {
   display: flex;
   flex-direction: column;
+  gap: var(--space-5);
   min-width: 0;
+  padding: var(--space-5);
   background: var(--surface-raised);
-  border: 1px solid var(--hairline);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-panel);
-  overflow: hidden;
 }
 
 .panelHeader {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--hairline);
-  flex: none;
+  gap: var(--space-4);
 }
 
 .panelHeading {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
 .panelTitle {
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
   font-weight: var(--weight-strong);
 }
 
 .panelNote {
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+  max-width: 72ch;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
   color: var(--ink-muted);
 }
 
 .panelBody {
-  padding: var(--space-4);
   min-width: 0;
 }
 
-.panelBody[data-flush] {
-  padding: 0;
-}
-
-/* --- Section bands ---------------------------------------------------------
- * A band runs the full width of the workspace, past the page gutter, and
- * changes the ground under a section. It is how a page gets a rhythm without
- * every section becoming another bordered rectangle.
- */
-
-.band {
-  /* Escape the page gutter so the ground reaches the workspace edges. */
-  margin-inline: calc(var(--space-5) * -1);
-  padding-inline: var(--space-5);
-  min-width: 0;
-}
-
-.band[data-tone='sunken'] {
-  padding-block: var(--space-6);
-  background: var(--band);
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
-}
-
-.bandHeader {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding-bottom: var(--space-3);
-  margin-bottom: var(--space-4);
-  /*
-   * The eyebrow sits on a rule that runs the width of the band. A section is
-   * announced by a line, the way a survey sheet is, not by a card header.
-   */
-  border-bottom: 1px solid var(--hairline);
-}
-
-.band[data-tone='sunken'] .bandHeader {
-  border-bottom-color: var(--hairline-strong);
-}
-
-.bandHeading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.bandLabel {
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--ink-faint);
-  white-space: nowrap;
-}
-
-.bandNote {
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--ink-muted);
-}
-
-.bandBody {
-  min-width: 0;
-}
-
-/* --- The status strip -------------------------------------------------------
- * Every headline figure on one surface, divided by hairlines. Five figures on
- * five cards is a dashboard; five figures on one instrument is a console.
- *
- * The dividers are 1px gaps showing the container's ground through, not
- * borders on the cells. That way a strip that wraps to two rows never grows a
- * stray rule at the start of the second row, and the horizontal and vertical
- * dividers match without a single edge case.
- */
+/* --- Headline figures: one short card each. -------------------------------- */
 
 .metricRow {
-  display: flex;
-  align-items: stretch;
-  flex-wrap: wrap;
-  gap: 1px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-5);
   min-width: 0;
-  background: var(--hairline);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-panel);
-  overflow: hidden;
-}
-
-.metricRow[data-tone='console'] {
-  margin-inline: calc(var(--space-5) * -1);
-  margin-top: calc(var(--space-5) * -1);
-  background: var(--frame-strip);
-  color: var(--chrome-ink);
-  border: 0;
-  border-bottom: 1px solid var(--rail-hairline);
-  border-radius: 0;
-}
-
-.metricCells {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 1px;
-  min-width: 0;
-  background: inherit;
-}
-
-.metricRow[data-tone='console'] .metricCells {
-  background: transparent;
-}
-
-.metricAside {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-5);
-  background: var(--surface-raised);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--ink-muted);
-}
-
-.metricRow[data-tone='console'] .metricAside {
-  background: transparent;
-  color: var(--chrome-ink-muted);
 }
 
 .metric {
   display: flex;
-  flex: 1 1 164px;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-3) var(--space-5);
+  padding: var(--space-5);
   background: var(--surface-raised);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-panel);
   color: inherit;
   text-decoration: none;
 }
 
-.metricRow[data-tone='console'] .metric {
-  background: transparent;
-  box-shadow: 1px 0 0 var(--rail-hairline);
-  padding-block: var(--space-4);
-}
-
 .metric[data-placeholder] {
-  gap: var(--space-2);
-  opacity: 0.5;
+  gap: var(--space-3);
 }
 
-/*
- * A figure that links somewhere warms its cell and raises a slate blue
- * rule along the bottom. Nothing moves and nothing lifts.
- */
 .metric[data-interactive] {
-  position: relative;
-  transition: background-color var(--motion-fast) var(--ease-out);
-}
-
-.metric[data-interactive]::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: left center;
-  transition: transform var(--motion) var(--ease-out);
-}
-
-.metricRow[data-tone='console'] .metric[data-interactive]::after {
-  background: var(--chrome-accent);
+  transition: box-shadow var(--motion-fast) var(--ease-out);
 }
 
 .metric[data-interactive]:hover {
-  background: var(--surface-hover);
-}
-
-.metricRow[data-tone='console'] .metric[data-interactive]:hover {
-  background: var(--rail-hover);
-}
-
-.metric[data-interactive]:hover::after,
-.metric[data-interactive]:focus-visible::after {
-  transform: scaleX(1);
-}
-
-.metric:focus-visible {
-  outline-offset: -3px;
-}
-
-.metricRow[data-tone='console'] .metric:focus-visible {
-  outline-color: var(--chrome-accent);
+  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 .metricLabel {
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--ink-faint);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.metricRow[data-tone='console'] .metricLabel {
-  color: var(--chrome-ink-faint);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  color: var(--ink-muted);
 }
 
 .metricValue {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: var(--text-2xl);
   line-height: var(--leading-2xl);
@@ -835,16 +618,8 @@
   color: var(--ink);
 }
 
-.metricRow[data-tone='console'] .metricValue {
-  color: var(--chrome-ink);
-}
-
 .metricValue[data-tone='active'] {
   color: var(--status-processing);
-}
-
-.metricRow[data-tone='console'] .metricValue[data-tone='active'] {
-  color: var(--chrome-status-completed);
 }
 
 .metricValue[data-tone='failed'] {
@@ -855,25 +630,24 @@
   color: var(--status-flagged);
 }
 
-.metricRow[data-tone='console'] .metricValue[data-tone='failed'] {
-  color: var(--chrome-status-failed);
-}
-
-.metricRow[data-tone='console'] .metricValue[data-tone='flagged'] {
-  color: var(--chrome-status-flagged);
-}
-
 .metricMeta {
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
-  color: var(--ink-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--ink-faint);
 }
 
-.metricRow[data-tone='console'] .metricMeta {
-  color: var(--chrome-ink-muted);
+/* --- Full page --------------------------------------------------------------
+ * An expanded recording takes the whole window. The chrome is removed rather
+ * than covered, so nothing hidden can still be tabbed to.
+ */
+
+.shell:has([data-detail-expanded]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.shell:has([data-detail-expanded]) .rail,
+.shell:has([data-detail-expanded]) .appBar {
+  display: none;
 }
 
 /* --- Narrow widths --------------------------------------------------------- */
@@ -893,14 +667,6 @@
     flex: 0 0 0;
     overflow: hidden;
     pointer-events: none;
-  }
-
-  .navGroupLabel {
-    height: 1px;
-    padding: 0;
-    margin-bottom: var(--space-1);
-    background: var(--rail-hairline);
-    color: transparent;
   }
 
   .brand,
@@ -931,16 +697,6 @@
     padding: var(--space-4) var(--space-4) var(--space-10);
     gap: var(--space-5);
   }
-
-  .band {
-    margin-inline: calc(var(--space-4) * -1);
-    padding-inline: var(--space-4);
-  }
-
-  .metricRow[data-tone='console'] {
-    margin-inline: calc(var(--space-4) * -1);
-    margin-top: calc(var(--space-4) * -1);
-  }
 }
 
 /* On a phone the page title needs the whole bar, so the wordmark steps back. */
@@ -948,5 +704,46 @@
   .appBarBrand,
   .shell[data-collapsed] .appBarBrand {
     display: none;
+  }
+}
+
+/* On a phone the bar takes two lines: the page's name, then its buttons. */
+@media (max-width: 700px) {
+  .appBar {
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    height: auto;
+    min-height: var(--appbar-height);
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .appBarTitle {
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .appBarActions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .appBarSlot {
+    flex-wrap: wrap;
+  }
+
+  .appBarSlot:not(:empty)::after {
+    display: none;
+  }
+
+  .metricRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .metric {
+    padding: var(--space-4);
   }
 }

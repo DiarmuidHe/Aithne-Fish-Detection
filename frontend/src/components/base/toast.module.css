@@ -1,8 +1,10 @@
 .viewport {
   position: fixed;
-  right: var(--space-6);
+  /* Centred: the bottom right belongs to the review queue's decision buttons. */
+  right: 0;
   bottom: var(--space-6);
-  left: auto;
+  left: 0;
+  margin-inline: auto;
   top: auto;
   width: min(calc(100vw - var(--space-8)), 380px);
   z-index: 70;

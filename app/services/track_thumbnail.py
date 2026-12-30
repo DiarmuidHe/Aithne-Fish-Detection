@@ -18,6 +18,7 @@ import logging
 import os
 import uuid
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db.models import FishDetection, FishTrack, Video
-from app.services import video_media
+from app.services import storage as media_storage, video_media
 from app.services.species_quality import frame_score
 from app.services.track_clip import video_clip_directory
 
@@ -39,6 +40,9 @@ THUMBNAIL_SIZE = 160
 # Generated in one pass, so a video with thousands of tracks would otherwise hold a
 # request open for minutes. The table pages long before this.
 MAX_TRACKS_PER_PASS = 600
+# Left in the bucket after a full pass. Without it, one fish whose crop cannot be made
+# would have the whole video downloaded again on every visit to the page.
+PASS_COMPLETE = "complete.json"
 
 
 class ThumbnailError(RuntimeError):
@@ -55,11 +59,20 @@ def thumbnail_path(video_id: uuid.UUID, track_id: uuid.UUID, settings: Settings)
     return path
 
 
-def existing_thumbnail(track: FishTrack, settings: Settings) -> Path | None:
+def thumbnail_key(video_id: uuid.UUID, name: str) -> str:
+    return f"{media_storage.THUMBNAILS}/{video_id}/{name}"
+
+
+def existing_thumbnail(track: FishTrack, settings: Settings,
+                       stored: dict[str, int] | None = None) -> Path | str | None:
     try:
         path = thumbnail_path(track.video_id, track.id, settings)
     except video_media.MediaPathError:
         return None
+    if storage := media_storage.storage_for(settings):
+        key = thumbnail_key(track.video_id, path.name)
+        found = storage.head(key) is not None if stored is None else key in stored
+        return storage.location(key) if found else None
     return path if path.is_file() else None
 
 
@@ -85,11 +98,14 @@ def best_detection(detections: Sequence[FishDetection], settings: Settings):
 
 
 def generate_video_thumbnails(db: Session, video: Video, settings: Settings,
-                              refresh: bool = False) -> dict[uuid.UUID, Path]:
+                              refresh: bool = False,
+                              source: Path | None = None) -> dict[uuid.UUID, Path | str]:
     """Ensure every track of ``video`` has a thumbnail; return the ones that exist.
 
     Never raises for a track it cannot render: a missing thumbnail is a blank cell,
     which is a far better outcome than a table that will not load.
+
+    ``source`` is a copy of the footage the caller already has on disk.
     """
 
     tracks = list(db.scalars(
@@ -98,22 +114,45 @@ def generate_video_thumbnails(db: Session, video: Video, settings: Settings,
     if not tracks:
         return {}
 
-    found: dict[uuid.UUID, Path] = {}
+    storage = media_storage.storage_for(settings)
+    stored = storage.list(thumbnail_key(video.id, "")) if storage else None
+    found: dict[uuid.UUID, Path | str] = {}
     pending: list[FishTrack] = []
     for track in tracks:
-        cached = None if refresh else existing_thumbnail(track, settings)
+        cached = None if refresh else existing_thumbnail(track, settings, stored)
         if cached is None:
             pending.append(track)
         else:
             found[track.id] = cached
-    if pending:
-        found.update(_render(db, video, pending, settings))
+    if pending and storage is None:
+        with media_storage.local_copy(video.storage_path, settings) as path:
+            found.update(_render(db, video, pending, settings, path))
+    elif pending and (refresh or thumbnail_key(video.id, PASS_COMPLETE) not in stored):
+        try:
+            with media_storage.local_copy(source or video.storage_path, settings) as path:
+                found.update(_upload(storage, video, _render(db, video, pending, settings, path)))
+        except media_storage.StorageError:
+            logger.warning("Thumbnails could not be stored for video %s", video.id)
     return found
 
 
+def _upload(storage: media_storage.S3Storage, video: Video,
+            written: dict[uuid.UUID, Path]) -> dict[uuid.UUID, str]:
+    def send(item):
+        track_id, path = item
+        try:
+            return track_id, storage.put_file(path, thumbnail_key(video.id, path.name))
+        finally:
+            path.unlink(missing_ok=True)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        locations = dict(pool.map(send, written.items()))
+    storage.put_bytes(thumbnail_key(video.id, PASS_COMPLETE), b"{}")
+    return locations
+
+
 def _render(db: Session, video: Video, tracks: Sequence[FishTrack],
-            settings: Settings) -> dict[uuid.UUID, Path]:
-    source = Path(video.storage_path)
+            settings: Settings, source: Path) -> dict[uuid.UUID, Path]:
     if not source.is_file():
         return {}
     try:

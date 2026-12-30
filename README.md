@@ -88,6 +88,13 @@ docker compose exec api python -m app.manage set-password ann
 docker compose exec api python -m app.manage list-users
 ```
 
+New accounts are ordinary users. The CVAT review tools are only shown to, and only work for,
+`developer` and `admin` accounts:
+
+```bash
+docker compose exec api python -m app.manage set-role ann developer
+```
+
 `rename-user`, `disable-user` and `enable-user` work the same way. Signed-in users change their own
 password from the menu at the top right.
 
@@ -223,6 +230,15 @@ annotation URL, or safe error. A failure does not undo successes. Annotation rem
 the UI submits one video per request so it can display progress. Keep the page open until annotation
 actions finish. Processing jobs themselves remain durable in the database after closing the page.
 
+## Deleting videos
+
+**Delete** is in a video's `⋮` menu, in the header of an open video, and in the bar that appears
+when videos are selected. It asks first, then permanently removes the footage, detections, review
+decisions, annotated copy, clips, thumbnails and job files. There is no undo. A video that is being
+processed cannot be deleted until processing finishes. A copy already sent to CVAT stays in CVAT.
+
+The API calls are `DELETE /videos/{video_id}` and `POST /batch/delete`.
+
 ## Analytics
 
 **Fish activity** compares accepted track and accepted observation counts across the library.
@@ -330,6 +346,24 @@ For a separate GPU-free end-to-end validation database and two generated sample 
 Each run uses a new directory below ignored `data/product-validation/`, migrates SQLite, queues
 and processes two videos, generates both annotations, and checks exports/analytics. Stop its local
 server with Ctrl+C. This helper does not access the main PostgreSQL database or validate real VIAME.
+
+## Deployment
+
+- [One server](docs/deployment.md): files, database and GPU on one machine, behind HTTPS.
+- [AWS](docs/deployment-aws.md): the website on a small EC2 server, files in a private S3 bucket,
+  PostgreSQL on RDS, and detection on a GPU Lambda function fed by an SQS queue.
+
+Both limit uploaded videos to 10 minutes. These settings choose between local and AWS services; the
+defaults keep everything on this machine:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `MAX_UPLOAD_DURATION_SECONDS` | `600` | Longest upload. `0` removes the limit. Saved live recordings are exempt. |
+| `STORAGE_BACKEND` | `local` | `s3` stores new files in `S3_BUCKET`. Files already on disk keep working. |
+| `JOB_QUEUE_BACKEND` | `local` | `sqs` sends jobs to `SQS_QUEUE_URL` for Lambda instead of the local worker. Needs `s3`. |
+| `AWS_REGION`, `S3_BUCKET`, `SQS_QUEUE_URL` | empty | Required by the two settings above. |
+| `S3_LINK_SECONDS` | `900` | How long a link to a video or image works. |
+| `S3_UPLOAD_LINK_SECONDS` | `3600` | How long a browser has to start sending an upload. |
 
 ## Docker Services
 

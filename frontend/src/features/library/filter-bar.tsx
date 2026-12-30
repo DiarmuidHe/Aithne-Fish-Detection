@@ -29,6 +29,7 @@ import {
 } from './filter-state';
 
 import styles from './library.module.css';
+import controls from '@/components/base/control.module.css';
 import toggles from '@/components/base/toggle.module.css';
 
 export function FilterBar({
@@ -45,6 +46,8 @@ export function FilterBar({
     [dispatch],
   );
   const [draft, setDraft] = useDebouncedValue(filters.q, commitSearch);
+
+  const active = describeChips(filters).filter((chip) => chip.key !== 'q').length;
 
   const statusOptions = STATUS_VALUES.map((value) => ({
     value,
@@ -65,77 +68,75 @@ export function FilterBar({
   const speciesOptions = (facets?.species ?? []).map((value) => ({ value, label: value }));
 
   return (
-    /*
-     * A structured toolbar rather than a loose bag of pills: search, then the
-     * facets, then the date window, then the run properties, then sort. The
-     * groups are separated by rules, so the bar reads as one instrument with
-     * sections instead of a dozen controls of equal weight.
-     */
+    /* Search and sort stay in view; everything else waits behind one button. */
     <div className={styles.filterBar}>
-      <div className={styles.filterGroup} data-grow="">
-        <SearchInput
-          label="Search filenames and cameras"
-          placeholder="Filename or camera"
-          value={draft}
-          onChange={setDraft}
-        />
-      </div>
+      <SearchInput
+        label="Search filenames and cameras"
+        placeholder="Search recordings"
+        value={draft}
+        onChange={setDraft}
+      />
 
-      <div className={styles.filterGroup}>
-      <MultiSelect
-        label="Status"
-        options={statusOptions}
-        value={filters.status}
-        onChange={(value) =>
-          dispatch({ type: 'patch', patch: { status: value as LibraryFilters['status'] } })
+      <PopoverPanel
+        title="Show only recordings with"
+        trigger={
+          <Button>
+            Filters
+            {active > 0 ? <span className={controls.triggerCount}>{active}</span> : null}
+          </Button>
         }
-      />
+      >
+        <div className={styles.filterPanel}>
+          <div className={styles.filterPair}>
+            <MultiSelect
+              label="Status"
+              options={statusOptions}
+              value={filters.status}
+              onChange={(value) =>
+                dispatch({ type: 'patch', patch: { status: value as LibraryFilters['status'] } })
+              }
+            />
+            <MultiSelect
+              label="Review"
+              options={reviewOptions}
+              value={filters.review}
+              onChange={(value) =>
+                dispatch({ type: 'patch', patch: { review: value as LibraryFilters['review'] } })
+              }
+            />
+          </div>
+          <MultiCombobox
+            label="Camera"
+            options={cameraOptions}
+            value={filters.camera}
+            onChange={(value) => dispatch({ type: 'patch', patch: { camera: value } })}
+            emptyMessage="No camera matches that."
+          />
+          <MultiCombobox
+            label="Species"
+            options={speciesOptions}
+            value={filters.species}
+            onChange={(value) => dispatch({ type: 'patch', patch: { species: value } })}
+            emptyMessage="No species has been recorded on an accepted track yet."
+          />
+          <DateFilter filters={filters} dispatch={dispatch} />
+          <div className={styles.filterField}>
+            <span className={styles.filterLabel}>Includes</span>
+            <Segmented
+              label="Includes"
+              multiple
+              value={filters.has}
+              onChange={(value) =>
+                dispatch({ type: 'patch', patch: { has: value as HasFacet[] } })
+              }
+              options={HAS_VALUES.map((value) => ({ value, label: HAS_LABELS[value] }))}
+            />
+          </div>
+          <FishCountFilter filters={filters} dispatch={dispatch} />
+        </div>
+      </PopoverPanel>
 
-      <MultiSelect
-        label="Review"
-        options={reviewOptions}
-        value={filters.review}
-        onChange={(value) =>
-          dispatch({ type: 'patch', patch: { review: value as LibraryFilters['review'] } })
-        }
-      />
-
-      <MultiCombobox
-        label="Camera"
-        options={cameraOptions}
-        value={filters.camera}
-        onChange={(value) => dispatch({ type: 'patch', patch: { camera: value } })}
-        emptyMessage="No camera matches that."
-      />
-
-      <MultiCombobox
-        label="Species"
-        options={speciesOptions}
-        value={filters.species}
-        onChange={(value) => dispatch({ type: 'patch', patch: { species: value } })}
-        emptyMessage="No species has been recorded on an accepted track yet."
-      />
-      </div>
-
-      <div className={styles.filterGroup}>
-        <DateFilter filters={filters} dispatch={dispatch} />
-      </div>
-
-      <div className={styles.filterGroup}>
-      <Segmented
-        label="Has"
-        multiple
-        value={filters.has}
-        onChange={(value) =>
-          dispatch({ type: 'patch', patch: { has: value as HasFacet[] } })
-        }
-        options={HAS_VALUES.map((value) => ({ value, label: HAS_LABELS[value] }))}
-      />
-
-      <FishCountFilter filters={filters} dispatch={dispatch} />
-      </div>
-
-      <div className={styles.filterGroup} data-end="">
+      <div className={styles.sortGroup}>
         <SingleSelect
           label="Sort"
           options={SORT_VALUES.map((value) => ({ value, label: SORT_LABELS[value] }))}
@@ -171,7 +172,8 @@ function DateFilter({
 }) {
   const presets = DATE_PRESETS.filter((preset) => preset !== 'custom');
   return (
-    <div className={styles.filterRow}>
+    <div className={styles.filterField}>
+      <span className={styles.filterLabel}>Uploaded</span>
       <Segmented
         label="Upload date"
         value={filters.date === 'custom' ? [] : [filters.date]}
@@ -183,45 +185,24 @@ function DateFilter({
         }
         options={presets.map((preset) => ({ value: preset, label: DATE_LABELS[preset] }))}
       />
-      <PopoverPanel
-        title="Custom upload range"
-        trigger={
-          <Button aria-label="Custom date range">
-            {filters.date === 'custom'
-              ? `${filters.from ?? 'any'} → ${filters.to ?? 'any'}`
-              : 'Custom'}
-          </Button>
-        }
-      >
-        <div style={{ display: 'grid', gap: 'var(--space-3)', minWidth: 240 }}>
-          <label style={{ display: 'grid', gap: 'var(--space-1)' }}>
-            <span className="note">From</span>
+      <div className={styles.filterPair}>
+        {(['from', 'to'] as const).map((edge) => (
+          <label className={styles.filterField} key={edge}>
+            <span className="note">{edge === 'from' ? 'From' : 'To'}</span>
             <input
               type="date"
-              value={filters.from ?? ''}
+              className={controls.control}
+              value={filters[edge] ?? ''}
               onChange={(event) =>
                 dispatch({
                   type: 'patch',
-                  patch: { date: 'custom', from: event.target.value || null },
+                  patch: { date: 'custom', [edge]: event.target.value || null },
                 })
               }
             />
           </label>
-          <label style={{ display: 'grid', gap: 'var(--space-1)' }}>
-            <span className="note">To</span>
-            <input
-              type="date"
-              value={filters.to ?? ''}
-              onChange={(event) =>
-                dispatch({
-                  type: 'patch',
-                  patch: { date: 'custom', to: event.target.value || null },
-                })
-              }
-            />
-          </label>
-        </div>
-      </PopoverPanel>
+        ))}
+      </div>
     </div>
   );
 }
@@ -233,18 +214,10 @@ function FishCountFilter({
   filters: LibraryFilters;
   dispatch: (action: FilterAction) => void;
 }) {
-  const set = filters.minFish !== null || filters.maxFish !== null;
   return (
-    <PopoverPanel
-      title="Accepted fish per video"
-      trigger={
-        <Button>
-          Fish count
-          {set ? `, ${filters.minFish ?? 0}–${filters.maxFish ?? '∞'}` : ''}
-        </Button>
-      }
-    >
-      <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end' }}>
+    <div className={styles.filterField}>
+      <span className={styles.filterLabel}>Accepted fish</span>
+      <div className={styles.filterPair}>
         <NumberInput
           label="At least"
           min={0}
@@ -258,11 +231,7 @@ function FishCountFilter({
           onChange={(value) => dispatch({ type: 'patch', patch: { maxFish: value } })}
         />
       </div>
-      <p className="note" style={{ marginTop: 'var(--space-2)', maxWidth: '34ch' }}>
-        Counts accepted tracks, which include review decisions. Tracks are
-        observations, not unique biological fish.
-      </p>
-    </PopoverPanel>
+    </div>
   );
 }
 

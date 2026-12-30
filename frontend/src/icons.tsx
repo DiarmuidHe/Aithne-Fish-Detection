@@ -226,6 +226,20 @@ export const ServerIcon = (props: IconProps) => (
   </Icon>
 );
 
+export const ExpandIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M9.5 2.5h4v4M13.5 2.5 9.25 6.75" />
+    <path d="M6.5 13.5h-4v-4M2.5 13.5l4.25-4.25" />
+  </Icon>
+);
+
+export const ShrinkIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M13.25 6.75h-4v-4M9.25 6.75l4.25-4.25" />
+    <path d="M2.75 9.25h4v4M6.75 9.25 2.5 13.5" />
+  </Icon>
+);
+
 export const CollapseIcon = (props: IconProps) => (
   <Icon {...props}>
     <rect x="2" y="3" width="12" height="10" rx="1" />

@@ -1,0 +1,7 @@
+{
+  "VisibilityTimeout": "10800",
+  "MessageRetentionPeriod": "345600",
+  "ReceiveMessageWaitTimeSeconds": "20",
+  "SqsManagedSseEnabled": "true",
+  "RedrivePolicy": "{\"deadLetterTargetArn\":\"arn:aws:sqs:REGION:ACCOUNT_ID:aithne-jobs-dead\",\"maxReceiveCount\":\"5\"}"
+}

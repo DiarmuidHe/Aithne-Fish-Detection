@@ -5,7 +5,7 @@ import { EXPORT_KINDS, fetchSummary, videoExportUrl } from '@/api/videos';
 import { AnchorButton } from '@/components/base/button';
 import { PanelError, Skeleton } from '@/components/base/feedback';
 import { Hint } from '@/components/base/popups';
-import { basename, formatCount, formatPercent, formatSeconds } from '@/lib/format';
+import { basename, formatBytes, formatCount, formatPercent, formatSeconds } from '@/lib/format';
 
 import styles from './detail.module.css';
 
@@ -31,7 +31,7 @@ export function SummaryTab({ video }: { video: Video }) {
     return (
       <div className={styles.panel}>
         <div className={styles.figures}>
-          {Array.from({ length: 5 }, (_, index) => (
+          {Array.from({ length: 4 }, (_, index) => (
             <div className={styles.figure} key={index}>
               <Skeleton width={70} height={28} />
               <Skeleton width={100} height={11} />
@@ -59,18 +59,10 @@ export function SummaryTab({ video }: { video: Video }) {
   return (
     <div className={styles.panel}>
       <div className={styles.figures}>
-        <Figure value={formatCount(data.fish_tracks)} label="Accepted fish tracks" />
-        <Figure value={formatCount(data.total_detections)} label="Accepted detections" />
+        <Figure value={formatCount(data.fish_tracks)} label="Accepted fish" />
+        <Figure value={formatCount(data.total_detections)} label="Detections" />
+        <Figure value={formatPercent(data.mean_track_confidence, 1)} label="Average confidence" />
         <Figure value={formatSeconds(data.first_fish_timestamp_seconds)} label="First fish" />
-        <Figure value={formatSeconds(data.last_fish_timestamp_seconds)} label="Last fish" />
-        <Figure
-          value={formatPercent(data.mean_track_confidence, 1)}
-          label="Mean track confidence"
-        />
-        <Figure
-          value={data.confidence_threshold.toFixed(2)}
-          label="Confidence threshold"
-        />
       </div>
 
       <p className="note">
@@ -78,34 +70,8 @@ export function SummaryTab({ video }: { video: Video }) {
         decisions.
       </p>
 
-      <dl className={styles.provenance}>
-        <Provenance term="Processing pipeline" value={basename(data.pipeline_name)} full={data.pipeline_name} />
-        <Provenance
-          term="Model"
-          value={[
-            data.model_name,
-            data.model_version?.match(/^[a-f0-9]{64}$/) ? data.model_version.slice(0, 12) : data.model_version,
-          ].filter(Boolean).join(', ') || 'Unknown'}
-          full={data.model_version ?? undefined}
-        />
-        <Provenance term="VIAME version" value={data.viame_version ?? 'Not reported'} />
-        <Provenance term="Processing mode" value={job?.worker_mode ?? 'Unknown'} />
-        <Provenance
-          term="Run command SHA-256"
-          value={job?.configuration.run_command_sha256?.slice(0, 12) ?? 'Not recorded'}
-          full={job?.configuration.run_command_sha256 ?? undefined}
-        />
-        <Provenance
-          term="Content SHA-256"
-          value={video.content_sha256?.slice(0, 12) ?? 'Not recorded'}
-          full={video.content_sha256 ?? undefined}
-        />
-      </dl>
-
       <div>
-        <p className="note" style={{ marginBottom: 'var(--space-2)' }}>
-          Exports carry the full provenance of the run that produced them.
-        </p>
+        <h3 className={styles.blockTitle}>Export</h3>
         <div className={styles.exportRow}>
           {EXPORT_KINDS.map(({ kind, label }) => (
             <AnchorButton key={kind} size="small" href={videoExportUrl(video.id, kind)}>
@@ -114,6 +80,37 @@ export function SummaryTab({ video }: { video: Video }) {
           ))}
         </div>
       </div>
+
+      <details className="disclosure">
+        <summary>Run and file details</summary>
+        <dl className={styles.provenance}>
+          <Provenance term="Last fish" value={formatSeconds(data.last_fish_timestamp_seconds)} />
+          <Provenance term="Confidence threshold" value={data.confidence_threshold.toFixed(2)} />
+          <Provenance term="File size" value={formatBytes(video.size_bytes)} />
+          <Provenance term="Frame rate" value={video.fps ? `${video.fps.toFixed(2)} fps` : 'Unknown'} />
+          <Provenance term="Processing pipeline" value={basename(data.pipeline_name)} full={data.pipeline_name} />
+          <Provenance
+            term="Model"
+            value={[
+              data.model_name,
+              data.model_version?.match(/^[a-f0-9]{64}$/) ? data.model_version.slice(0, 12) : data.model_version,
+            ].filter(Boolean).join(', ') || 'Unknown'}
+            full={data.model_version ?? undefined}
+          />
+          <Provenance term="VIAME version" value={data.viame_version ?? 'Not reported'} />
+          <Provenance term="Processing mode" value={job?.worker_mode ?? 'Unknown'} />
+          <Provenance
+            term="Run command SHA-256"
+            value={job?.configuration.run_command_sha256?.slice(0, 12) ?? 'Not recorded'}
+            full={job?.configuration.run_command_sha256 ?? undefined}
+          />
+          <Provenance
+            term="Content SHA-256"
+            value={video.content_sha256?.slice(0, 12) ?? 'Not recorded'}
+            full={video.content_sha256 ?? undefined}
+          />
+        </dl>
+      </details>
     </div>
   );
 }

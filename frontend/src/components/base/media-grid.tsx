@@ -7,7 +7,7 @@ import styles from './media-grid.module.css';
  *
  * Everywhere this application shows fish, the fish is the content and the
  * interface is not. So a tile has no card around it: the footage sits directly
- * on the band, the caption is two lines of text under it, and the actions stay
+ * on the page, the caption is two lines of text under it, and the actions stay
  * out of the way until the pointer or the keyboard arrives.
  *
  * The one thing allowed to mark a tile permanently is a review flag, and it

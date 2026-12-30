@@ -12,7 +12,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  height: 30px;
+  height: calc(var(--control-height) - 2px);
   padding: 0 var(--space-3);
   border: 0;
   border-left: 1px solid var(--hairline);
@@ -51,7 +51,7 @@
 }
 
 .small .item {
-  height: 24px;
+  height: calc(var(--control-height-sm) - 2px);
   padding: 0 var(--space-2);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
@@ -63,26 +63,32 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  height: 24px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
+  height: 30px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 15px;
+  background: var(--surface-raised);
+  color: var(--ink);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
   cursor: pointer;
 }
 
 .chip:hover {
-  color: var(--accent-hover);
-  text-decoration: underline;
+  background: var(--surface-hover);
+}
+
+.chip[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-quiet);
+  color: var(--accent);
 }
 
 .chipRemove {

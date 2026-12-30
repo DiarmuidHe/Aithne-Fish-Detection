@@ -29,11 +29,6 @@ export function SavedViewsBar({
             type="button"
             className={toggles.chip}
             aria-pressed={active?.id === view.id}
-            style={
-              active?.id === view.id
-                ? { background: 'var(--accent-quiet)', borderColor: 'var(--accent)' }
-                : undefined
-            }
             onClick={() => onApply(view.query)}
           >
             {view.name}

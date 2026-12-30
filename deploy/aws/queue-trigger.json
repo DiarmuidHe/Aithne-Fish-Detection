@@ -1,0 +1,7 @@
+{
+  "FunctionName": "aithne-detect:$LATEST.PUBLISHED",
+  "EventSourceArn": "arn:aws:sqs:REGION:ACCOUNT_ID:aithne-jobs",
+  "BatchSize": 1,
+  "ScalingConfig": { "MaximumConcurrency": 2 },
+  "Enabled": true
+}

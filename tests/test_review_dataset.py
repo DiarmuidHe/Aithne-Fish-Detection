@@ -62,7 +62,7 @@ def test_review_hotspots_include_long_track_gaps(tmp_path):
 
 
 def test_pilot_window_cannot_be_marked_complete_without_ids_and_species(
-    client, db_session_factory, test_settings,
+    developer, db_session_factory, test_settings,
 ):
     test_settings.cvat_dev_mode = True
     test_settings.cvat_access_token = SecretStr("test-token")
@@ -73,7 +73,7 @@ def test_pilot_window_cannot_be_marked_complete_without_ids_and_species(
                      model_name="test", pipeline_name="test", confidence_threshold=.6))
         db.add(CvatSync(video_id=video_id, task_id=3, status="review"))
         db.commit()
-    response = client.put(f"/cvat/videos/{video_id}/review-regions", json={
+    response = developer.put(f"/cvat/videos/{video_id}/review-regions", json={
         "start_frame": 600, "end_frame": 637, "review_minutes": 2,
         "ids_complete": True, "species_complete": False,
     })
@@ -81,7 +81,7 @@ def test_pilot_window_cannot_be_marked_complete_without_ids_and_species(
 
 
 def test_review_completion_requires_explicit_species_and_budget(
-    client, db_session_factory, test_settings, monkeypatch,
+    developer, db_session_factory, test_settings, monkeypatch,
 ):
     test_settings.cvat_dev_mode = True
     test_settings.cvat_access_token = SecretStr("test-token")
@@ -109,13 +109,13 @@ def test_review_completion_requires_explicit_species_and_budget(
     path = f"/cvat/videos/{video_id}"
     reviewed = {"start_frame": 0, "end_frame": 2, "ids_complete": True,
                 "species_complete": True, "review_minutes": 12}
-    assert client.put(f"{path}/review-regions", json=reviewed).status_code == 422
-    assert client.put(f"{path}/tracks/5/species", json={"species": "unknown"}).status_code == 200
-    completed = client.put(f"{path}/review-regions", json=reviewed)
+    assert developer.put(f"{path}/review-regions", json=reviewed).status_code == 422
+    assert developer.put(f"{path}/tracks/5/species", json={"species": "unknown"}).status_code == 200
+    completed = developer.put(f"{path}/review-regions", json=reviewed)
     assert completed.status_code == 200
     with db_session_factory() as db:
         assert db.query(ReviewRegion).count() == 1
-    assert client.put(f"{path}/review-regions", json={
+    assert developer.put(f"{path}/review-regions", json={
         "start_frame": 4, "end_frame": 4, "review_minutes": 20,
     }).status_code == 422
-    assert client.delete(f"{path}/review-regions/{completed.json()['id']}").status_code == 204
+    assert developer.delete(f"{path}/review-regions/{completed.json()['id']}").status_code == 204

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import re
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings, get_settings
 from app.api.deps import get_user_db
+from app.api.media import media_response
 from app.db.database import session_factory_for
 from app.db.models import FishTrack, Video, VideoProcessingStatus, utc_now
 from app.schemas.track import (
@@ -155,7 +157,7 @@ def get_track_clip(
     download: bool = Query(False),
     db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
-) -> FileResponse:
+) -> Response:
     track = get_track(track_id, db)
     try:
         path = get_clip_path(track, settings)
@@ -164,12 +166,10 @@ def get_track_clip(
     except ClipPathError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-    return FileResponse(
-        path=path,
-        media_type=MEDIA_TYPE_MP4,
-        filename=f"fish-{track.viame_track_id}-{track.id}.mp4",
-        content_disposition_type="attachment" if download else "inline",
-    )
+    # The model's own track label is left out of a header it could break.
+    label = re.sub(r"[^A-Za-z0-9_-]", "-", track.viame_track_id)
+    return media_response(path, settings, media_type=MEDIA_TYPE_MP4, download=download,
+                          filename=f"fish-{label}-{track.id}.mp4")
 
 
 @router.get("/{track_id}/thumbnail")
@@ -177,7 +177,7 @@ def get_track_thumbnail(
     track_id: uuid.UUID,
     db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
-) -> FileResponse:
+) -> Response:
     """One small crop of this fish. Generated per video; see /videos/{id}/thumbnails."""
 
     track = get_track(track_id, db)
@@ -185,8 +185,8 @@ def get_track_thumbnail(
     if path is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Fish thumbnail has not been generated")
     # A track id is replaced when processing reruns, so its crop never changes.
-    return FileResponse(path, media_type="image/jpeg",
-                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
+    return media_response(path, settings, media_type="image/jpeg", cache_for_ever=True,
+                          filename=f"fish-{track.id}.jpg")
 
 
 @router.post("/{track_id}/identify", response_model=TrackIdentificationRead, status_code=202)

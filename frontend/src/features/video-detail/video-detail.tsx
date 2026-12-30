@@ -9,6 +9,7 @@ import {
   generateFishClips,
   startProcessing,
 } from '@/api/videos';
+import type { Video } from '@/api/types';
 import { Button } from '@/components/base/button';
 import {
   EmptyState,
@@ -20,9 +21,9 @@ import {
 import { Confirm, Hint } from '@/components/base/popups';
 import { TabBar, TabPanel } from '@/components/base/tabs';
 import { useToast } from '@/components/base/toast';
-import { CloseIcon } from '@/icons';
+import { CloseIcon, ExpandIcon, ShrinkIcon } from '@/icons';
 import { useConditionalPoll } from '@/hooks/use-poll';
-import { formatBytes, formatDateTime, formatDuration } from '@/lib/format';
+import { formatDateTime, formatDuration } from '@/lib/format';
 import { ProcessingDialog } from '@/features/library/processing-dialog';
 
 import { AnalyticsTab } from './analytics-tab';
@@ -39,10 +40,18 @@ type TabName = (typeof TABS)[number];
 export function VideoDetail({
   videoId,
   onClose,
+  onDelete,
+  deleting,
+  expanded = false,
   filtersApplied,
 }: {
   videoId?: string;
   onClose: () => void;
+  /** Asks before deleting; the library owns the question and what follows. */
+  onDelete: (video: Video) => void;
+  deleting: boolean;
+  /** The recording has the whole page rather than the pane beside the list. */
+  expanded?: boolean;
   filtersApplied: boolean;
 }) {
   const [params, setParams] = useSearchParams();
@@ -172,7 +181,7 @@ export function VideoDetail({
     data.latest_job?.status === 'failed' ? data.latest_job.error_message : null;
 
   return (
-    <div className={styles.detail}>
+    <div className={styles.detail} data-expanded={expanded ? '' : undefined}>
       <div className={styles.header}>
         <div className={styles.titleRow}>
           <Hint content={data.original_filename}>
@@ -186,14 +195,8 @@ export function VideoDetail({
 
         <div className={styles.meta}>
           <span>{formatDateTime(data.created_at)}</span>
-          <span>{data.camera_id ?? 'No camera'}</span>
-          <span className={styles.metaValue}>{formatBytes(data.size_bytes)}</span>
-          {data.duration_seconds ? (
-            <span className={styles.metaValue}>{formatDuration(data.duration_seconds)}</span>
-          ) : null}
-          {data.fps ? (
-            <span className={styles.metaValue}>{data.fps.toFixed(2)} fps</span>
-          ) : null}
+          {data.camera_id ? <span>{data.camera_id}</span> : null}
+          {data.duration_seconds ? <span>{formatDuration(data.duration_seconds)}</span> : null}
         </div>
 
         {data.is_live_recording ? (
@@ -232,30 +235,39 @@ export function VideoDetail({
 
         <div className={styles.actions}>
           <Button
-            variant="primary"
+            // A finished run is replaced by running again, so it stops being the main action.
+            variant={completed ? 'default' : 'primary'}
             size="small"
             disabled={active || process.isPending}
             onClick={() => setChooseModel(true)}
           >
             {processLabel(data.processing_status)}
           </Button>
+          {completed ? (
+            <>
+              <Button
+                size="small"
+                disabled={annotate.isPending}
+                onClick={() => (data.annotated_at ? setConfirmAnnotate(true) : annotate.mutate())}
+              >
+                {annotate.isPending
+                  ? 'Generating…'
+                  : data.annotated_at
+                    ? 'Regenerate annotated video'
+                    : 'Generate annotated video'}
+              </Button>
+              <Button size="small" disabled={clips.isPending} onClick={() => clips.mutate()}>
+                {clips.isPending ? 'Cutting clips…' : 'Generate fish clips'}
+              </Button>
+            </>
+          ) : null}
           <Button
+            variant="danger"
             size="small"
-            disabled={!completed || annotate.isPending}
-            onClick={() => (data.annotated_at ? setConfirmAnnotate(true) : annotate.mutate())}
+            disabled={deleting || data.processing_status === 'processing'}
+            onClick={() => onDelete(data)}
           >
-            {annotate.isPending
-              ? 'Generating…'
-              : data.annotated_at
-                ? 'Regenerate annotated video'
-                : 'Generate annotated video'}
-          </Button>
-          <Button
-            size="small"
-            disabled={!completed || clips.isPending}
-            onClick={() => clips.mutate()}
-          >
-            {clips.isPending ? 'Cutting clips…' : 'Generate fish clips'}
+            {deleting ? 'Deleting…' : 'Delete'}
           </Button>
         </div>
       </div>
@@ -269,6 +281,25 @@ export function VideoDetail({
             params.set('tab', next);
             return params;
           })
+        }
+        actions={
+          <Button
+            aria-label={expanded ? 'Exit full page' : 'Expand to full page'}
+            title={expanded ? 'Exit full page' : 'Expand to full page'}
+            variant="quiet"
+            size="small"
+            onClick={() =>
+              setParams((current) => {
+                const params = new URLSearchParams(current);
+                if (expanded) params.delete('expanded');
+                else params.set('expanded', '1');
+                return params;
+              })
+            }
+          >
+            {expanded ? <ShrinkIcon /> : <ExpandIcon />}
+            <span className={styles.expandLabel}>{expanded ? 'Exit full page' : 'Expand'}</span>
+          </Button>
         }
         tabs={[
           { value: 'summary', label: 'Summary' },
@@ -291,7 +322,7 @@ export function VideoDetail({
           {completed ? <AnnotatedTab video={data} /> : null}
         </TabPanel>
         <TabPanel value="clips">
-          {completed ? <ClipsTab videoId={videoId} jobId={jobId} /> : null}
+          {completed ? <ClipsTab videoId={videoId} jobId={jobId} large={expanded} /> : null}
         </TabPanel>
       </TabBar>
 

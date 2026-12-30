@@ -17,7 +17,15 @@ import styles from './detail.module.css';
  * button printed on every tile.
  */
 
-export function ClipsTab({ videoId, jobId }: { videoId: string; jobId?: string }) {
+export function ClipsTab({
+  videoId,
+  jobId,
+  large = false,
+}: {
+  videoId: string;
+  jobId?: string;
+  large?: boolean;
+}) {
   const clips = useQuery({
     queryKey: ['fish-clips', videoId, jobId],
     queryFn: () => fetchFishClips(videoId),
@@ -65,7 +73,7 @@ export function ClipsTab({ videoId, jobId }: { videoId: string; jobId?: string }
         {plural(clips.data.length, 'clip')}. Each clip follows one accepted fish track, with
         lead-in and lead-out around its observations.
       </p>
-      <MediaGrid>
+      <MediaGrid size={large ? 'large' : undefined}>
         {clips.data.map((clip) => (
           <MediaTile
             key={clip.track_id}

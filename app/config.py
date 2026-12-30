@@ -150,6 +150,30 @@ class Settings(BaseSettings):
     detection_model_python: Path | None = None
     max_upload_bytes: int = 5 * 1024 * 1024 * 1024
     allowed_video_extensions: str = ".mp4,.mov,.avi,.mkv"
+    # Longest video a person may upload. Saved live recordings are not uploads and are
+    # not limited by it. 0 turns the limit off.
+    max_upload_duration_seconds: float = Field(default=600.0, ge=0)
+
+    # --- AWS (see docs/deployment-aws.md) ---
+    # Where new files go. Files already on disk stay readable after a switch to S3.
+    storage_backend: Literal["local", "s3"] = "local"
+    # Who runs detection: this deployment's own worker, or Lambda through SQS.
+    job_queue_backend: Literal["local", "sqs"] = "local"
+    aws_region: str = ""
+    s3_bucket: str = ""
+    # Life of a link to view a file. Long enough to watch a ten-minute video.
+    s3_link_seconds: int = Field(default=900, ge=60, le=3600)
+    # Life of the permission to upload one file: a large video on a slow line.
+    s3_upload_link_seconds: int = Field(default=3600, ge=60, le=6 * 3600)
+    # Tests only: an S3/SQS simulator in place of AWS.
+    aws_endpoint_url: str = ""
+    sqs_queue_url: str = ""
+    # A queued job Lambda never picked up is closed after this long, so it can be
+    # retried. Generous, because starting a GPU and clearing a backlog both take time.
+    sqs_job_give_up_seconds: int = Field(default=6 * 3600, ge=600)
+    # Overrides where the Round 3 weights are: inside the Lambda image they are not
+    # under OUTPUT_ROOT.
+    smartbay_round_3_checkpoint: Path | None = None
 
     # Explicitly opt in to local CVAT synchronization for development uploads.
     cvat_dev_mode: bool = False
@@ -492,6 +516,36 @@ class Settings(BaseSettings):
         """Look up one camera; unknown or malformed keys resolve to None."""
 
         return self.live_sources().get(key) if key else None
+
+    @model_validator(mode="after")
+    def _check_aws(self) -> "Settings":
+        if self.storage_backend == "s3":
+            if not re.fullmatch(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]", self.s3_bucket):
+                # Dots are refused because they break HTTPS on the bucket's own hostname.
+                raise ValueError("S3_BUCKET must be a bucket name without dots")
+            if self.max_upload_bytes > 5 * 1024**3:
+                raise ValueError("MAX_UPLOAD_BYTES cannot exceed 5 GiB with S3 uploads")
+        if self.job_queue_backend == "sqs":
+            if not self.sqs_queue_url:
+                raise ValueError("JOB_QUEUE_BACKEND=sqs needs SQS_QUEUE_URL")
+            if self.storage_backend != "s3":
+                raise ValueError("JOB_QUEUE_BACKEND=sqs needs STORAGE_BACKEND=s3: "
+                                 "Lambda cannot read this server's disk")
+        if self.storage_backend == "s3" and not re.fullmatch(r"[a-z]{2}(-[a-z]+)+-\d", self.aws_region):
+            raise ValueError("AWS_REGION must be a region such as eu-west-1")
+        return self
+
+    @property
+    def s3_endpoint(self) -> str:
+        return self.aws_endpoint_url or f"https://s3.{self.aws_region}.amazonaws.com"
+
+    @property
+    def s3_origin(self) -> str | None:
+        """The one web address browsers load files from and upload to, if S3 is in use."""
+
+        if self.storage_backend != "s3":
+            return None
+        return self.aws_endpoint_url or f"https://{self.s3_bucket}.s3.{self.aws_region}.amazonaws.com"
 
     @property
     def is_production(self) -> bool:

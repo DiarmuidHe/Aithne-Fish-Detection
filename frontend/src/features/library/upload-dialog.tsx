@@ -2,12 +2,14 @@ import * as React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { fetchCvatDevStatus } from '@/api/cvat';
-import { uploadVideo } from '@/api/videos';
+import { fetchUploadOptions, uploadVideo } from '@/api/videos';
 import { Button } from '@/components/base/button';
 import { Modal } from '@/components/base/popups';
 import { TextField } from '@/components/base/controls';
 import { PanelError } from '@/components/base/feedback';
 import { useToast } from '@/components/base/toast';
+
+import { clock, localDuration, refusal } from './upload-limits';
 
 const ACCEPT =
   '.mp4,.mov,.avi,.mkv,video/mp4,video/quicktime,video/x-msvideo,video/x-matroska';
@@ -26,11 +28,16 @@ export function UploadDialog({
   const [file, setFile] = React.useState<File | null>(null);
   const [cameraId, setCameraId] = React.useState('');
   const [syncToCvat, setSyncToCvat] = React.useState(true);
+  const [seconds, setSeconds] = React.useState<number | null>(null);
+  const [sent, setSent] = React.useState(0);
+  const options = useQuery({ queryKey: ['upload-options'], queryFn: fetchUploadOptions });
+  const problem = file ? refusal(file, seconds, options.data) : null;
   const cvat = useQuery({ queryKey: ['cvat-dev-status'], queryFn: fetchCvatDevStatus });
 
   const upload = useMutation({
     mutationFn: () => uploadVideo(file as File, cameraId,
-      Boolean(cvat.data?.enabled && cvat.data.configured && syncToCvat)),
+      Boolean(cvat.data?.enabled && cvat.data.configured && syncToCvat), setSent),
+    onMutate: () => setSent(0),
     onSuccess: (video) => {
       void queryClient.invalidateQueries({ queryKey: ['videos'] });
       void queryClient.invalidateQueries({ queryKey: ['facets'] });
@@ -42,13 +49,33 @@ export function UploadDialog({
     },
   });
 
+  // The measurement belongs to one file; a slow answer about an earlier choice is dropped.
+  const latest = React.useRef<File | null>(null);
+  const choose = (chosen: File | null) => {
+    latest.current = chosen;
+    setFile(chosen);
+    setSeconds(null);
+    upload.reset();
+    if (chosen) {
+      void localDuration(chosen).then((length) => {
+        if (latest.current === chosen) setSeconds(length);
+      });
+    }
+  };
+
+  const longest = options.data?.max_duration_seconds;
+
   return (
     <Modal
       open={open}
       onOpenChange={onOpenChange}
       narrow
       title="Upload an underwater video"
-      description="MP4, MOV, AVI or MKV. Uploading stores the file; you choose when processing starts."
+      description={
+        'MP4, MOV, AVI or MKV' +
+        (longest ? `, up to ${clock(longest)} long` : '') +
+        '. Uploading stores the file; you choose when processing starts.'
+      }
       footer={
         <>
           <Button variant="quiet" onClick={() => onOpenChange(false)}>
@@ -56,10 +83,10 @@ export function UploadDialog({
           </Button>
           <Button
             variant="primary"
-            disabled={!file || upload.isPending || cvat.isLoading}
+            disabled={!file || problem !== null || upload.isPending || cvat.isLoading}
             onClick={() => upload.mutate()}
           >
-            {upload.isPending ? 'Uploading…' : 'Upload'}
+            {upload.isPending ? progressLabel(sent) : 'Upload'}
           </Button>
         </>
       }
@@ -72,9 +99,12 @@ export function UploadDialog({
           <input
             type="file"
             accept={ACCEPT}
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            disabled={upload.isPending}
+            onChange={(event) => choose(event.target.files?.[0] ?? null)}
           />
         </label>
+
+        {problem ? <PanelError title="This video cannot be uploaded" message={problem} /> : null}
 
         <TextField
           label="Camera ID"
@@ -112,4 +142,10 @@ export function UploadDialog({
       </div>
     </Modal>
   );
+}
+
+/** Once every byte is sent, the server is still checking the file. */
+function progressLabel(sent: number): string {
+  if (sent <= 0) return 'Uploading…';
+  return sent >= 1 ? 'Checking…' : `Uploading ${Math.floor(sent * 100)}%`;
 }

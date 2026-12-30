@@ -138,8 +138,8 @@ export function ColumnChart({
       </svg>
       {columns.length > 0 && !loading ? (
         <div className={styles.caption}>
-          <span className="mono">{formatColumnLabel(columns[0])}</span>
-          <span className="mono">{formatColumnLabel(columns[columns.length - 1])}</span>
+          <span className="num">{formatColumnLabel(columns[0])}</span>
+          <span className="num">{formatColumnLabel(columns[columns.length - 1])}</span>
         </div>
       ) : null}
     </figure>

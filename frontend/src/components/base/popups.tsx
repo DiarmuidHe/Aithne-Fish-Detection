@@ -122,6 +122,8 @@ export interface MenuAction {
   label: string;
   onSelect: () => void;
   disabled?: boolean;
+  /** Shown in the warning colour, for an action that cannot be undone. */
+  destructive?: boolean;
 }
 
 export function ActionMenu({
@@ -141,6 +143,7 @@ export function ActionMenu({
               <Menu.Item
                 key={item.label}
                 className={styles.item}
+                data-destructive={item.destructive || undefined}
                 disabled={item.disabled}
                 onClick={item.onSelect}
               >
@@ -179,24 +182,27 @@ export function CheckedMenu({
       <Menu.Portal>
         <Menu.Positioner className={styles.positioner} sideOffset={4} align="end">
           <Menu.Popup className={styles.popup}>
-            <Menu.GroupLabel className={styles.groupLabel}>{label}</Menu.GroupLabel>
-            {items.map((item) => (
-              <Menu.CheckboxItem
-                key={item.value}
-                className={styles.item}
-                checked={checked.includes(item.value)}
-                onCheckedChange={(next) => onCheckedChange(item.value, next)}
-                closeOnClick={false}
-              >
-                <Menu.CheckboxItemIndicator className={styles.indicator}>
-                  <CheckIcon />
-                </Menu.CheckboxItemIndicator>
-                {checked.includes(item.value) ? null : (
-                  <span className={styles.indicator} aria-hidden="true" />
-                )}
-                {item.label}
-              </Menu.CheckboxItem>
-            ))}
+            {/* Base UI throws when a group label has no group around it. */}
+            <Menu.Group>
+              <Menu.GroupLabel className={styles.groupLabel}>{label}</Menu.GroupLabel>
+              {items.map((item) => (
+                <Menu.CheckboxItem
+                  key={item.value}
+                  className={styles.item}
+                  checked={checked.includes(item.value)}
+                  onCheckedChange={(next) => onCheckedChange(item.value, next)}
+                  closeOnClick={false}
+                >
+                  <Menu.CheckboxItemIndicator className={styles.indicator}>
+                    <CheckIcon />
+                  </Menu.CheckboxItemIndicator>
+                  {checked.includes(item.value) ? null : (
+                    <span className={styles.indicator} aria-hidden="true" />
+                  )}
+                  {item.label}
+                </Menu.CheckboxItem>
+              ))}
+            </Menu.Group>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

@@ -1,0 +1,25 @@
+{
+  "FunctionName": "aithne-detect",
+  "Description": "Finds and tracks fish in one uploaded video",
+  "PackageType": "Image",
+  "Code": { "ImageUri": "ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/aithne-lambda:IMAGE_TAG" },
+  "Role": "arn:aws:iam::ACCOUNT_ID:role/aithne-lambda",
+  "Architectures": ["x86_64"],
+  "MemorySize": 8192,
+  "Timeout": 1800,
+  "EphemeralStorage": { "Size": 10240 },
+  "AcceleratorConfig": { "AcceleratorMemorySize": 16 },
+  "CapacityProviderConfig": {
+    "LambdaManagedInstancesCapacityProviderConfig": {
+      "CapacityProviderArn": "arn:aws:lambda:REGION:ACCOUNT_ID:capacity-provider:aithne-gpu",
+      "PerExecutionEnvironmentMaxConcurrency": 1,
+      "ExecutionEnvironmentMemoryGiBPerVCpu": 4
+    }
+  },
+  "Environment": {
+    "Variables": {
+      "S3_BUCKET": "BUCKET_NAME",
+      "DATABASE_URL_PARAMETER": "/aithne/database-url"
+    }
+  }
+}

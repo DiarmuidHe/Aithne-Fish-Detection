@@ -37,7 +37,7 @@ def run(args, db) -> str:
     if args.command == "list-users":
         counts = dict(db.execute(select(Video.owner_id, func.count()).group_by(Video.owner_id)).all())
         return "\n".join(
-            f"{user.username}\t{'active' if user.is_active else 'disabled'}\t"
+            f"{user.username}\t{user.role}\t{'active' if user.is_active else 'disabled'}\t"
             f"{'password set' if user.password_hash else 'NO PASSWORD'}\t"
             f"{counts.get(user.id, 0)} videos"
             for user in db.scalars(select(User).order_by(User.username))) or "No accounts."
@@ -48,6 +48,11 @@ def run(args, db) -> str:
     if args.command == "set-password":
         auth.set_password(db, user, read_password(args.password_stdin))
         return f"Password set for {user.username}. Any open sessions were signed out."
+    if args.command == "set-role":
+        # Read again on every request, so open sessions need not end.
+        user.role = args.role
+        db.commit()
+        return f"Done: {user.username} is now {user.role}."
     if args.command == "rename-user":
         new = auth.valid_username(args.new_username)
         if db.scalar(select(User.id).where(User.username == new)) is not None:
@@ -74,6 +79,9 @@ def main(argv=None, session_factory=SessionLocal) -> int:
     rename.add_argument("new_username")
     for name in ("disable-user", "enable-user"):
         commands.add_parser(name).add_argument("username")
+    role = commands.add_parser("set-role", help="developers and admins can use CVAT review")
+    role.add_argument("username")
+    role.add_argument("role", choices=auth.ROLES)
     args = parser.parse_args(argv)
     with session_factory() as db:
         try:

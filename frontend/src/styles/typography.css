@@ -1,10 +1,6 @@
 /*
- * Two families: a text face for prose and labels, a monospace for every number,
- * ID, timecode, frame, confidence and hash. Numbers are tabular everywhere so a
- * column of confidences lines up.
- *
- * Nothing here is marketing-sized. A page title is 20px; the only figure
- * allowed above that is a KPI value, and it stops at 26px.
+ * One text face for prose, labels and figures, with tabular digits so a column
+ * of confidences lines up. The monospace is for hashes, commands and keys.
  */
 
 h1 {
@@ -33,7 +29,7 @@ h4 {
   font-weight: var(--weight-strong);
 }
 
-/* Every numeric cell, timecode, ID and hash. */
+/* Hashes, commands and keys. */
 .mono,
 code,
 kbd,
@@ -44,7 +40,7 @@ samp {
 }
 
 .num {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
 }
 
@@ -64,16 +60,50 @@ samp {
 }
 
 /*
- * The eyebrow above a figure or a panel region. Small, tracked out, uppercase —
- * the one place the interface uses caps, because it labels rather than reads.
+ * The label above a figure or a panel region.
  */
 .label {
   font-size: var(--text-2xs);
   line-height: var(--leading-2xs);
   font-weight: var(--weight-medium);
   letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
   color: var(--ink-faint);
+}
+
+/* Detail most people do not need on every visit, one click away. */
+.disclosure > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  font-weight: var(--weight-medium);
+  color: var(--accent);
+  cursor: pointer;
+  list-style: none;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--motion-fast) var(--ease-out);
+}
+
+.disclosure[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.disclosure[open] > summary {
+  margin-bottom: var(--space-4);
 }
 
 .truncate {

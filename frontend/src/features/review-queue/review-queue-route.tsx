@@ -15,11 +15,12 @@ import {
   StatusText,
 } from '@/components/base/feedback';
 import { Modal } from '@/components/base/popups';
+import { SingleSelect } from '@/components/base/select';
 import { AppBarSlot } from '@/components/layout/shell';
 import { KeyboardIcon } from '@/icons';
 import { SpeciesLabel } from '@/features/species/species-reference';
 import { useReviewApplier } from '@/features/video-detail/review-controls';
-import { formatDateTime, formatPercent, formatSeconds, plural } from '@/lib/format';
+import { formatCount, formatDateTime, formatPercent, formatSeconds, plural } from '@/lib/format';
 
 import { KEY_BINDINGS, resolveCommand, type QueueCommand } from './keyboard-map';
 import styles from './review-queue.module.css';
@@ -40,6 +41,14 @@ const DECISIONS: { command: QueueCommand; state: ReviewState; label: string; key
   { command: 'flag', state: 'needs-review', label: 'Flag', key: 'f' },
   { command: 'unreview', state: 'unreviewed', label: 'Unreview', key: 'u' },
 ];
+
+const DECISION_WORDS: Record<string, string> = {
+  unreviewed: 'Unreviewed',
+  reviewed: 'Reviewed',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
+  'needs-review': 'Flagged',
+};
 
 export function ReviewQueueRoute() {
   const [params, setParams] = useSearchParams();
@@ -209,7 +218,7 @@ export function ReviewQueueRoute() {
       <div className={styles.workspace}>
         <aside className={styles.queuePane}>
           <div className={styles.paneHeader}>
-            <span className="label">Queue</span>
+            <h2 className={styles.paneTitle}>To review</h2>
           </div>
           <SkeletonRows rows={8} height={56} lines={2} />
         </aside>
@@ -218,7 +227,7 @@ export function ReviewQueueRoute() {
         </div>
         <aside className={styles.recordPane}>
           <div className={styles.paneHeader}>
-            <span className="label">Record</span>
+            <h2 className={styles.paneTitle}>Is this a fish?</h2>
           </div>
           <div className={styles.recordBody}>
             <Skeleton height={220} />
@@ -254,15 +263,10 @@ export function ReviewQueueRoute() {
     );
   }
 
-  const position = `Track ${queueTracks.length === 0 ? 0 : trackIndex + 1} of ${
-    queueTracks.length
-  }, Recording ${videoIndex + 1} of ${queueVideos.length}`;
+  const position = `Fish ${queueTracks.length === 0 ? 0 : trackIndex + 1} of ${queueTracks.length}`;
 
   return (
     <div className={styles.workspace}>
-      <AppBarSlot area="context">
-        <span className="truncate">{currentVideo?.original_filename ?? ''}</span>
-      </AppBarSlot>
       <AppBarSlot area="actions">
         <span className={styles.position} aria-live="polite">
           {position}
@@ -286,10 +290,22 @@ export function ReviewQueueRoute() {
       {/* --- 1. The queue ---------------------------------------------------- */}
       <aside className={styles.queuePane} aria-label="Review queue">
         <div className={styles.paneHeader}>
-          <span className="label">Queue</span>
-          <span className={styles.paneCount}>
-            {plural(queueTracks.length, 'track')} here, {queueVideos.length} recordings
-          </span>
+          <h2 className={styles.paneTitle}>To review</h2>
+          <span className={styles.paneCount}>{plural(queueTracks.length, 'fish')}</span>
+        </div>
+        {/* Every recording with something outstanding, and how much. */}
+        <div className={styles.queuePicker}>
+          <SingleSelect
+            label="Recording"
+            value={currentVideo?.id ?? ''}
+            onChange={selectVideo}
+            options={queueVideos.map((video) => ({
+              value: video.id,
+              label: `${video.original_filename} (${formatCount(
+                video.flagged_count + video.unreviewed_count,
+              )})`,
+            }))}
+          />
         </div>
 
         {tracks.isLoading ? (
@@ -318,38 +334,17 @@ export function ReviewQueueRoute() {
                       </span>
                       <span className={styles.queueSpan}>{spanOf(track)}</span>
                     </span>
-                    <span className={styles.queueReason} data-reason={reasonKey(track)}>
-                      {reasonLabel(track)}
-                    </span>
+                    {/* Borderline is the usual reason, so only the others are named. */}
+                    {reasonKey(track) === 'borderline' ? null : (
+                      <span className={styles.queueReason} data-reason={reasonKey(track)}>
+                        {reasonLabel(track)}
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
             </ul>
 
-            {/* Other recordings still in the queue, so the operator can jump. */}
-            {queueVideos.length > 1 ? (
-              <div className={styles.queueVideos}>
-                <span className="label">Other recordings</span>
-                {queueVideos.map((video, index) =>
-                  video.id === currentVideo?.id ? null : (
-                    <button
-                      type="button"
-                      key={video.id}
-                      className={styles.queueVideo}
-                      onClick={() => selectVideo(video.id)}
-                    >
-                      <span className="truncate">{video.original_filename}</span>
-                      <span className={styles.queueVideoCount}>
-                        {video.flagged_count + video.unreviewed_count}
-                      </span>
-                      <span className="visually-hidden">
-                        outstanding tracks, recording {index + 1}
-                      </span>
-                    </button>
-                  ),
-                )}
-              </div>
-            ) : null}
           </div>
         )}
       </aside>
@@ -398,14 +393,13 @@ export function ReviewQueueRoute() {
         </div>
 
         <div className={styles.evidenceFoot}>
-          <p className="note">
-            The clip follows this one track through the source recording. Clips are cached, so
-            coming back to a track costs nothing.
-          </p>
           {currentVideo ? (
             <p className={styles.evidenceMeta}>
+              <span>
+                Recording {videoIndex + 1} of {queueVideos.length}
+              </span>
               <span>{formatDateTime(currentVideo.created_at)}</span>
-              <span>{currentVideo.camera_id ?? 'No camera'}</span>
+              {currentVideo.camera_id ? <span>{currentVideo.camera_id}</span> : null}
             </p>
           ) : null}
         </div>
@@ -414,7 +408,7 @@ export function ReviewQueueRoute() {
       {/* --- 3. The record and the decision ----------------------------------- */}
       <aside className={styles.recordPane} aria-label="Detection record">
         <div className={styles.paneHeader}>
-          <span className="label">Record</span>
+          <h2 className={styles.paneTitle}>Is this a fish?</h2>
           {currentTrack ? (
             <span className={styles.paneCount}>#{currentTrack.viame_track_id}</span>
           ) : null}
@@ -430,25 +424,18 @@ export function ReviewQueueRoute() {
               <dl className={styles.facts}>
                 <Fact term="Species" value={<SpeciesLabel value={currentTrack.species} />} />
                 <Fact term="Confidence" value={formatPercent(currentTrack.max_confidence)} />
-                <Fact
-                  term="Mean confidence"
-                  value={formatPercent(currentTrack.mean_confidence)}
-                />
-                <Fact
-                  term="Run threshold"
-                  value={formatPercent(currentTrack.run_threshold, 0)}
-                />
-                <Fact term="Observations" value={String(currentTrack.detection_count)} />
                 <Fact term="In recording" value={spanOf(currentTrack)} />
-                <Fact
-                  term="Frames"
-                  value={`${currentTrack.first_frame}–${currentTrack.last_frame}`}
-                />
                 <Fact
                   term="Decision"
                   value={
-                    <StatusText status={currentTrack.accepted ? 'completed' : 'uploaded'}>
-                      {currentTrack.review_state}
+                    <StatusText
+                      status={
+                        currentTrack.accepted && currentTrack.review_state !== 'unreviewed'
+                          ? 'completed'
+                          : 'uploaded'
+                      }
+                    >
+                      {DECISION_WORDS[currentTrack.review_state] ?? currentTrack.review_state}
                     </StatusText>
                   }
                 />
@@ -457,12 +444,31 @@ export function ReviewQueueRoute() {
                 ) : null}
               </dl>
 
+              <details className="disclosure">
+                <summary>More details</summary>
+                <dl className={styles.facts}>
+                  <Fact
+                    term="Mean confidence"
+                    value={formatPercent(currentTrack.mean_confidence)}
+                  />
+                  <Fact
+                    term="Run threshold"
+                    value={formatPercent(currentTrack.run_threshold, 0)}
+                  />
+                  <Fact term="Observations" value={String(currentTrack.detection_count)} />
+                  <Fact
+                    term="Frames"
+                    value={`${currentTrack.first_frame}–${currentTrack.last_frame}`}
+                  />
+                </dl>
+              </details>
+
               <LinkButton
                 size="small"
                 variant="link"
                 to={`/library/${currentTrack.video_id}?tab=tracks&track=${currentTrack.id}`}
               >
-                Open this track in the recording
+                Open in the recording
               </LinkButton>
             </div>
 

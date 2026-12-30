@@ -25,11 +25,18 @@ JSON_BODY_LIMIT = 1024 * 1024
 
 # Inline styles are allowed because the component library injects <style> elements.
 # Scripts are not: only the built bundle runs.
-CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; "
-    "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-)
+def content_security_policy(bucket_origin: str | None = None) -> str:
+    """``bucket_origin`` is our own S3 bucket, where files are shown from and sent to."""
+
+    bucket = f" {bucket_origin}" if bucket_origin else ""
+    return (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        f"img-src 'self' data: blob:{bucket}; media-src 'self' blob:{bucket}; "
+        f"connect-src 'self'{bucket}; "
+        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )
+
+
 # Swagger UI, which exists only outside production, loads from a CDN.
 DOCS_POLICY = (
     "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
@@ -96,7 +103,8 @@ class SecurityMiddleware:
     @staticmethod
     def _refuse(method, path, headers, settings):
         limit = JSON_BODY_LIMIT
-        if method == "POST" and path.rstrip("/") == "/videos":
+        if (method == "POST" and path.rstrip("/") == "/videos"
+                and settings.storage_backend == "local"):
             # The multipart framing and the other fields ride on top of the file.
             limit += settings.max_upload_bytes
 
@@ -123,7 +131,7 @@ class SecurityMiddleware:
     @staticmethod
     def _harden(headers: MutableHeaders, path: str, settings) -> None:
         headers["Content-Security-Policy"] = (
-            DOCS_POLICY if path == "/docs" else CONTENT_SECURITY_POLICY)
+            DOCS_POLICY if path == "/docs" else content_security_policy(settings.s3_origin))
         headers["X-Content-Type-Options"] = "nosniff"
         headers["X-Frame-Options"] = "DENY"
         headers["Referrer-Policy"] = "same-origin"

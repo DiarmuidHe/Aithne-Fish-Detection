@@ -1,0 +1,53 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TellMissingFilesFromForbiddenOnes",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET_NAME"
+    },
+    {
+      "Sid": "ReadVideos",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::BUCKET_NAME/videos/*"
+    },
+    {
+      "Sid": "SaveResults",
+      "Effect": "Allow",
+      "Action": "s3:PutObject",
+      "Resource": [
+        "arn:aws:s3:::BUCKET_NAME/thumbnails/*",
+        "arn:aws:s3:::BUCKET_NAME/jobs/*"
+      ]
+    },
+    {
+      "Sid": "ReplaceResultsOfAnEarlierRun",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:DeleteObject"],
+      "Resource": [
+        "arn:aws:s3:::BUCKET_NAME/clips/*",
+        "arn:aws:s3:::BUCKET_NAME/thumbnails/*"
+      ]
+    },
+    {
+      "Sid": "TakeJobs",
+      "Effect": "Allow",
+      "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
+      "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:aithne-jobs"
+    },
+    {
+      "Sid": "ReadDatabaseAddress",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/aithne/database-url"
+    },
+    {
+      "Sid": "WriteLogs",
+      "Effect": "Allow",
+      "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+      "Resource": "arn:aws:logs:REGION:ACCOUNT_ID:log-group:/aws/lambda/aithne-detect:*"
+    }
+  ]
+}

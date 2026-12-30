@@ -1,0 +1,16 @@
+{
+  "Rules": [
+    {
+      "ID": "delete-uploads-nobody-finished",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "incoming/" },
+      "Expiration": { "Days": 1 }
+    },
+    {
+      "ID": "delete-abandoned-multipart-parts",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}

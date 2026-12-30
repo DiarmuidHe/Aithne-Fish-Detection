@@ -1,5 +1,8 @@
 # Deployment
 
+This is the one-server deployment, with files, database and GPU on the same machine. To use S3, RDS
+and a GPU Lambda function instead, follow [deployment-aws.md](deployment-aws.md).
+
 `docker-compose.prod.yml` puts the app behind HTTPS and closes everything else. You need a server
 with Docker Compose 2.24 or newer, a domain whose DNS points at it, and ports 80 and 443 open.
 

@@ -148,7 +148,6 @@
 .figures dt {
   font-size: var(--text-2xs);
   letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
   color: var(--ink-faint);
 }
 

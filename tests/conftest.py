@@ -95,3 +95,13 @@ def client(anonymous, db_session_factory, test_settings: Settings):
         token = open_session(db, test_settings, db.get(User, TEST_USER_ID))
     anonymous.cookies.set(cookie_name(test_settings), token)
     return anonymous
+
+
+@pytest.fixture
+def developer(client, db_session_factory):
+    """`client`, once its account has been made a developer."""
+
+    with db_session_factory() as db:
+        db.get(User, TEST_USER_ID).role = "developer"
+        db.commit()
+    return client

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
+from app import manage
+from app.api.cvat import developer_router
 from app.db.models import CvatSync, JobStatus, ProcessingJob, Video
 from app.services.cvat_sync import queue_cvat_video, sync_cvat_video
 
@@ -16,7 +18,7 @@ def _enable_cvat(settings):
     settings.cvat_access_token = SecretStr("test-token")
 
 
-def test_upload_only_queues_cvat_when_requested(client, db_session_factory, test_settings,
+def test_upload_only_queues_cvat_when_requested(developer, db_session_factory, test_settings,
                                                 monkeypatch):
     _enable_cvat(test_settings)
     called = []
@@ -25,8 +27,8 @@ def test_upload_only_queues_cvat_when_requested(client, db_session_factory, test
         lambda video_id, settings: called.append(video_id),
     )
 
-    ordinary = client.post("/videos", files={"file": ("ordinary.mp4", b"video", "video/mp4")})
-    mirrored = client.post("/videos", files={"file": ("mirror.mp4", b"video", "video/mp4")},
+    ordinary = developer.post("/videos", files={"file": ("ordinary.mp4", b"video", "video/mp4")})
+    mirrored = developer.post("/videos", files={"file": ("mirror.mp4", b"video", "video/mp4")},
                            data={"sync_to_cvat": "true"})
     assert ordinary.status_code == mirrored.status_code == 201
     mirrored_id = uuid.UUID(mirrored.json()["id"])
@@ -34,7 +36,7 @@ def test_upload_only_queues_cvat_when_requested(client, db_session_factory, test
     with db_session_factory() as db:
         assert db.get(CvatSync, uuid.UUID(ordinary.json()["id"])) is None
         assert db.get(CvatSync, mirrored_id).status == "queued"
-    assert client.get(f"/cvat/videos/{mirrored_id}").json()["status"] == "queued"
+    assert developer.get(f"/cvat/videos/{mirrored_id}").json()["status"] == "queued"
 
 
 def test_cvat_imports_first_completed_job_without_overwriting_human_work(
@@ -98,3 +100,34 @@ def test_cvat_imports_first_completed_job_without_overwriting_human_work(
     with db_session_factory() as db:
         assert db.get(CvatSync, video_id).status == "needs_review"
     assert gateway.imported == 1
+
+
+def test_cvat_is_only_for_developers_and_admins(client, db_session_factory, test_settings,
+                                                monkeypatch):
+    _enable_cvat(test_settings)
+    monkeypatch.setattr("app.api.videos.sync_cvat_video", lambda *_: None)
+    monkeypatch.setattr("app.api.cvat.sync_cvat_video", lambda *_: None)
+
+    def upload(**data):
+        return client.post("/videos", files={"file": ("a.mp4", b"video", "video/mp4")}, data=data)
+
+    video_id = upload().json()["id"]
+    assert client.get("/cvat/status").json() == {
+        "enabled": False, "configured": False, "public_url": None}
+    assert upload(sync_to_cvat="true").status_code == 403
+    assert len(client.get("/videos").json()) == 1
+    routes = [(method, route.path) for route in developer_router.routes for method in route.methods]
+    assert len(routes) >= 7
+    for method, path in routes:
+        url = path.format(video_id=video_id, track_id=1, region_id=uuid.uuid4())
+        assert client.request(method, url if url.startswith("/cvat") else f"/cvat{url}",
+                              json={}).status_code == 403, (method, path)
+
+    for role in ("developer", "admin"):
+        assert manage.main(["set-role", "tester", role], db_session_factory) == 0
+        assert client.get("/cvat/status").json()["enabled"] is True
+        assert client.post(f"/cvat/videos/{video_id}/sync").status_code == 202
+        assert upload(sync_to_cvat="true").status_code == 201
+
+    assert manage.main(["set-role", "tester", "user"], db_session_factory) == 0
+    assert client.get(f"/cvat/videos/{video_id}").status_code == 403

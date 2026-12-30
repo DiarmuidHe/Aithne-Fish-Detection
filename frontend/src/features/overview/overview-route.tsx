@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { fetchSystemStatus } from '@/api/system';
 import { fetchFacets, fetchLibraryAnalytics, fetchVideos } from '@/api/videos';
 import { LinkButton } from '@/components/base/button';
-import { BarList, ChartSkeleton } from '@/components/charts/bar-chart';
+import { BarList } from '@/components/charts/bar-chart';
 import {
   EmptyState,
   PanelError,
@@ -14,11 +14,11 @@ import {
 } from '@/components/base/feedback';
 import {
   AppBarSlot,
-  Band,
   MetricCard,
   MetricPlaceholder,
   MetricRow,
   Page,
+  Panel,
 } from '@/components/layout/shell';
 import { useConditionalPoll } from '@/hooks/use-poll';
 import { formatCount, formatDateTime, plural } from '@/lib/format';
@@ -27,15 +27,8 @@ import styles from './overview.module.css';
 
 /*
  * The Overview answers one question: what is happening across the monitoring
- * operation right now.
- *
- * It is composed as four surfaces of four different materials, not as a grid of
- * cards. A gradient console strip carries the figures and butts against the
- * application bar, so the marine spine wraps the top of the workspace. Anything
- * needing a person sits directly on the page under a hairline. The working half
- * — what arrived, and how far review has got — is one bordered workspace split
- * by a rule. The long view of the library sits in a sunken band at the bottom.
- * Nothing decorative gets a card, and nothing repeats the material above it.
+ * operation right now. Four headline figures, what arrived last, how far review
+ * has got, and where the fish are. Each number appears once.
  */
 
 export function OverviewRoute() {
@@ -48,7 +41,7 @@ export function OverviewRoute() {
 
   const recent = useQuery({
     queryKey: ['videos', 'recent'],
-    queryFn: () => fetchVideos({ sort: 'created_at', order: 'desc', limit: 8 }),
+    queryFn: () => fetchVideos({ sort: 'created_at', order: 'desc', limit: 5 }),
     refetchInterval: interval,
   });
 
@@ -72,30 +65,18 @@ export function OverviewRoute() {
         </LinkButton>
       </AppBarSlot>
 
-      {/* --- The console strip. One surface, five figures, a station line. --- */}
       {facets.isLoading || system.isLoading ? (
-        <MetricRow tone="console">
-          {Array.from({ length: 5 }, (_, index) => (
+        <MetricRow>
+          {Array.from({ length: 4 }, (_, index) => (
             <MetricPlaceholder key={index} />
           ))}
         </MetricRow>
       ) : (
-        <MetricRow
-          tone="console"
-          aside={
-            <span className={styles.station}>
-              <span className={styles.stationName}>All monitoring sites</span>
-              <span className={styles.stationMeta}>
-                {system.data?.processing_mode === 'gpu' ? 'VIAME GPU' : 'Mock detections'},{' '}
-                {plural(system.data?.worker.active_workers ?? 0, 'worker')}
-              </span>
-            </span>
-          }
-        >
+        <MetricRow>
           <MetricCard
             label="Recordings"
             value={formatCount(total)}
-            meta={`${formatCount(reviewed)} fully reviewed`}
+            meta="In your library"
             to="/library"
           />
           <MetricCard
@@ -106,81 +87,44 @@ export function OverviewRoute() {
           <MetricCard
             label="Awaiting review"
             value={formatCount(awaiting)}
-            meta="Not yet touched"
+            meta={awaiting > 0 ? 'Recordings nobody has checked' : 'All caught up'}
             tone={awaiting > 0 ? 'flagged' : undefined}
             to="/library?review=unreviewed&sort=unreviewed&order=desc"
           />
           <MetricCard
-            label="Part reviewed"
-            value={formatCount(inProgress)}
-            meta="A decision is still outstanding"
-            to="/library?sort=review_status&order=desc"
-          />
-          <MetricCard
-            label="In flight"
+            label="Processing"
             value={formatCount(inFlight)}
-            meta={inFlight > 0 ? 'Queued or processing' : 'Nothing queued'}
+            meta={inFlight > 0 ? 'Queued or running' : 'Nothing queued'}
             tone={inFlight > 0 ? 'active' : undefined}
             to="/settings"
           />
         </MetricRow>
       )}
 
-      {/*
-        * --- Attention. Rules on the page itself, not another box. Only
-        * rendered when there is something a person has to act on.
-        */}
-      {failed > 0 || awaiting > 0 ? (
-        <div className={styles.attention}>
-          <span className={styles.attentionLabel}>Needs attention</span>
-          {failed > 0 ? (
-            <Link className={styles.attentionRow} to="/library?status=failed" data-tone="failed">
-              <StatusText status="failed" />
-              <span className={styles.attentionText}>
-                {plural(failed, 'run')} failed and produced no tracks.
-              </span>
-              <span className={styles.attentionGo}>Review runs</span>
-            </Link>
-          ) : null}
-          {awaiting > 0 ? (
-            <Link className={styles.attentionRow} to="/review" data-tone="flagged">
-              <StatusText status="awaiting" />
-              <span className={styles.attentionText}>
-                {plural(awaiting, 'recording')} {awaiting === 1 ? 'has' : 'have'} tracks nobody
-                has decided on.
-              </span>
-              <span className={styles.attentionGo}>Open queue</span>
-            </Link>
-          ) : null}
-        </div>
+      {/* Only a failure interrupts; everything else has its own place on the page. */}
+      {failed > 0 ? (
+        <Link className={styles.attention} to="/library?status=failed">
+          <span>{plural(failed, 'run')} failed and produced no tracks.</span>
+          <span className={styles.attentionGo}>See failed runs</span>
+        </Link>
       ) : null}
 
-      {/*
-        * --- The working half. What arrived and how far review has got belong
-        * together, so they are one surface with a rule down the middle rather
-        * than two panels with a gap between them.
-        */}
       <div className={styles.workspace}>
-        <div className={styles.workspaceMain}>
-          <header className={styles.regionHead}>
-            <div className={styles.regionHeading}>
-              <h2 className={styles.regionTitle}>Recent recordings</h2>
-              <p className={styles.regionNote}>Newest first</p>
-            </div>
+        <Panel
+          title="Recent recordings"
+          action={
             <LinkButton size="small" variant="quiet" to="/library">
-              All recordings
+              View all
             </LinkButton>
-          </header>
-
+          }
+        >
           {recent.isLoading ? (
-            <SkeletonRows rows={6} height={40} lines={2} />
+            <SkeletonRows rows={5} height={64} lines={2} />
           ) : recent.isError ? (
-            <div className={styles.regionPad}>
-              <PanelError
-                message={recent.error instanceof Error ? recent.error.message : 'Request failed'}
-                onRetry={() => void recent.refetch()}
-              />
-            </div>
+            <PanelError
+              message={recent.error instanceof Error ? recent.error.message : 'Request failed'}
+              onRetry={() => void recent.refetch()}
+            />
           ) : recent.data && recent.data.rows.length === 0 ? (
             <EmptyState
               title="Nothing uploaded yet"
@@ -196,12 +140,14 @@ export function OverviewRoute() {
               {(recent.data?.rows ?? []).map((video, index) => (
                 <li key={video.id} style={{ ['--i' as string]: index }}>
                   <Link className={styles.recentRow} to={`/library/${video.id}`}>
-                    <span className={styles.recentName}>{video.original_filename}</span>
-                    <span className={styles.recentWhen}>{formatDateTime(video.created_at)}</span>
+                    <span className={styles.recentText}>
+                      <span className={styles.recentName}>{video.original_filename}</span>
+                      <span className={styles.recentWhen}>{formatDateTime(video.created_at)}</span>
+                    </span>
                     <span className={styles.recentCount}>
                       {video.processing_status === 'completed'
                         ? plural(video.accepted_track_count, 'fish')
-                        : '—'}
+                        : ''}
                     </span>
                     <StatusText status={video.processing_status} />
                   </Link>
@@ -209,16 +155,9 @@ export function OverviewRoute() {
               ))}
             </ul>
           )}
-        </div>
+        </Panel>
 
-        <aside className={styles.workspaceSide}>
-          <header className={styles.regionHead}>
-            <div className={styles.regionHeading}>
-              <h2 className={styles.regionTitle}>Review completion</h2>
-              <p className={styles.regionNote}>Recordings with every track decided</p>
-            </div>
-          </header>
-          <div className={styles.regionPad}>
+        <Panel title="Review progress">
             {facets.isLoading ? (
               <Skeleton height={120} />
             ) : (
@@ -229,38 +168,23 @@ export function OverviewRoute() {
                 total={total}
               />
             )}
-          </div>
-        </aside>
+        </Panel>
       </div>
 
-      {/* --- The long view. A sunken band, two lists, one rule between them. --- */}
-      <Band
-        tone="sunken"
-        label="Across the library"
-        note="Tracks are observations, not unique biological fish."
-      >
-        {analytics.isLoading ? (
-          <div className={styles.charts}>
-            <div className={styles.chart}>
-              <ChartSkeleton title="Accepted fish per recording" />
-            </div>
-            <div className={styles.chart}>
-              <ChartSkeleton title="Accepted detections per recording" />
-            </div>
-          </div>
-        ) : analytics.isError || !analytics.data ? (
-          <PanelError
-            message={analytics.error instanceof Error ? analytics.error.message : 'Request failed'}
-            onRetry={() => void analytics.refetch()}
-          />
-        ) : (
-          <div className={styles.charts}>
-            <div className={styles.chart}>
+      {analytics.isError ? (
+        <PanelError
+          message={analytics.error instanceof Error ? analytics.error.message : 'Request failed'}
+          onRetry={() => void analytics.refetch()}
+        />
+      ) : (
+        <div className={styles.charts}>
+          <Panel title="Most fish" note="Accepted fish tracks in each recording">
+            {analytics.data ? (
               <BarList
-                title="Accepted fish per recording"
-                note="Includes review decisions"
+                title=""
                 valueLabel="fish"
                 emptyMessage="No completed runs yet."
+                limit={5}
                 rows={[...analytics.data]
                   .sort((left, right) => right.accepted_fish_count - left.accepted_fish_count)
                   .map((row) => ({
@@ -269,13 +193,17 @@ export function OverviewRoute() {
                     to: `/library/${row.video_id}`,
                   }))}
               />
-            </div>
-            <div className={styles.chart}>
+            ) : (
+              <Skeleton height={180} />
+            )}
+          </Panel>
+          <Panel title="Most detections" note="Every sighting of an accepted fish, frame by frame">
+            {analytics.data ? (
               <BarList
-                title="Accepted detections per recording"
-                note="Observations, not unique fish"
+                title=""
                 valueLabel="detections"
                 emptyMessage="No completed runs yet."
+                limit={5}
                 rows={[...analytics.data]
                   .sort((left, right) => right.accepted_detections - left.accepted_detections)
                   .map((row) => ({
@@ -284,10 +212,12 @@ export function OverviewRoute() {
                     to: `/library/${row.video_id}`,
                   }))}
               />
-            </div>
-          </div>
-        )}
-      </Band>
+            ) : (
+              <Skeleton height={180} />
+            )}
+          </Panel>
+        </div>
+      )}
     </Page>
   );
 }
@@ -325,7 +255,7 @@ function ReviewProgress({
         <span className={styles.completionValue}>
           {total === 0 ? '—' : `${Math.round((reviewed / denominator) * 100)}%`}
         </span>
-        <span className="note">of {formatCount(total)} recordings fully reviewed</span>
+        <span className="note">fully reviewed</span>
       </p>
 
       <div

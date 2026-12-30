@@ -18,7 +18,7 @@ from app.config import Settings
 from app.db.models import FishTrack, Video
 from app.services.fish_counter import is_accepted_track
 from app.services.reporting import DEFAULT_BORDERLINE_BAND, review_categories, threshold
-from app.services.track_clip import count_track_clips
+from app.services.track_clip import count_clips
 
 NO_CAMERA = "__none__"
 
@@ -77,13 +77,13 @@ def aggregate_videos(
     for row in rows:
         grouped[row.video_id].append(row)
 
+    clip_counts = count_clips(aggregates, settings) if include_clips else {}
     for video in videos:
         tracks = grouped[video.id]
         jobs = {job.id: job for job in video.jobs}
         aggregate = aggregates[video.id]
         aggregate.track_count = len(tracks)
-        if include_clips:
-            aggregate.clip_count = count_track_clips(video.id, settings)
+        aggregate.clip_count = clip_counts.get(video.id, 0)
         species = set()
         for track in tracks:
             run_threshold = threshold(video, jobs.get(track.processing_job_id))

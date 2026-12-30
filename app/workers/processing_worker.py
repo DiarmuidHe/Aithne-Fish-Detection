@@ -4,11 +4,12 @@ import logging
 import threading
 import time
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.config import Settings, get_settings
@@ -18,6 +19,7 @@ from app.db.models import (
     FishTrack,
     JobStatus,
     ProcessingJob,
+    Video,
     VideoProcessingStatus,
     WorkerHeartbeat,
 )
@@ -26,7 +28,10 @@ from app.services.cvat_sync import sync_cvat_video
 from app.services.detection_models import detection_models
 from app.services.model_runner import ModelRunner
 from app.services.processing_config import settings_for_processing_job
+from app.services.storage import JOBS, is_remote, local_copy, publish
 from app.services.track_clip import remove_video_clips
+from app.services.track_thumbnail import generate_video_thumbnails
+from app.services.video_service import file_sha256, processing_job_is_stale
 from app.services.viame_parser import parse_viame_csv
 from app.services.viame_runner import VIAMERunner, build_viame_runner
 
@@ -56,15 +61,65 @@ def claim_next_job(
         if job is None:
             return None
 
-        job.status = JobStatus.PROCESSING.value
-        job.started_at = utc_now()
-        job.heartbeat_at = job.started_at
-        job.worker_id = worker_id
-        job.error_message = None
-        if job.video is not None:
-            job.video.processing_status = VideoProcessingStatus.PROCESSING.value
+        _start_job(job, worker_id)
         db.commit()
         return job.id
+
+
+def claim_job(
+    job_id: uuid.UUID,
+    worker_id: str,
+    settings: Settings,
+    session_factory: sessionmaker = SessionLocal,
+) -> str:
+    """Take one named job: "claimed", "busy", or the reason there is nothing to do.
+
+    A job that stopped reporting progress belonged to a worker that died, and is taken
+    over. One that has already ended is never run again.
+    """
+
+    with session_factory() as db:
+        job = db.scalars(select(ProcessingJob).where(ProcessingJob.id == job_id)
+                         .with_for_update()).first()
+        if job is None or job.video is None:
+            return "missing"
+        if job.status not in {JobStatus.QUEUED.value, JobStatus.PROCESSING.value}:
+            return job.status
+        if job.status == JobStatus.PROCESSING.value and not processing_job_is_stale(job, settings):
+            return "busy"
+        _start_job(job, worker_id)
+        db.commit()
+        return "claimed"
+
+
+def _start_job(job: ProcessingJob, worker_id: str | None) -> None:
+    job.status = JobStatus.PROCESSING.value
+    job.started_at = utc_now()
+    job.heartbeat_at = job.started_at
+    job.worker_id = worker_id
+    job.error_message = None
+    if job.video is not None:
+        job.video.processing_status = VideoProcessingStatus.PROCESSING.value
+
+
+def record_job_heartbeat(
+    job_id: uuid.UUID, worker_id: str, session_factory: sessionmaker = SessionLocal
+) -> None:
+    """Report progress on a job this worker still holds; never take one back."""
+
+    with session_factory() as db:
+        db.execute(update(ProcessingJob).where(
+            ProcessingJob.id == job_id, ProcessingJob.worker_id == worker_id,
+            ProcessingJob.status == JobStatus.PROCESSING.value,
+        ).values(heartbeat_at=utc_now()))
+        db.commit()
+
+
+def _lost_job(job: ProcessingJob, worker_id: str | None) -> bool:
+    """Whether the job was closed, or handed to another worker, while this one ran."""
+
+    return job.status != JobStatus.PROCESSING.value or (
+        worker_id is not None and job.worker_id != worker_id)
 
 
 def process_job(
@@ -100,10 +155,13 @@ def process_job(
         db.commit()
 
         video_id = video.id
-        video_path = Path(video.storage_path)
+        location = video.storage_path
         fps = video.fps
+        run_settings = run_settings.model_copy(
+            update={"max_upload_duration_seconds": _duration_limit(video, settings)})
 
     logger.info("processing job started job_id=%s video_id=%s", job_id, video_id)
+    files = ExitStack()
     try:
         detector_id = configuration.get("detector_id")
         model = None
@@ -115,6 +173,7 @@ def process_job(
                 raise ValueError(f"{model.label} is unavailable. {reason}")
             runner = runner or ModelRunner(run_settings, model)
         runner = runner or build_viame_runner(run_settings)
+        video_path = files.enter_context(local_copy(location, settings))
         result = runner.run(
             video_path=video_path,
             job_id=job_id,
@@ -128,9 +187,14 @@ def process_job(
         review_required = model is not None and model.requires_review
         accepted = [] if review_required else accepted_tracks(parsed.tracks, run_settings.min_fish_confidence)
 
+        published = [publish(path, f"{JOBS}/{job_id}/{path.name}", settings) for path in
+                     (result.stdout_log_path, result.stderr_log_path, result.output_csv_path)]
+        # An upload that went straight to S3 has not been read in full until now.
+        digest = file_sha256(video_path) if is_remote(location) else None
+
         with session_factory() as db:
             job = _get_job_for_update(db, job_id)
-            if job.status != JobStatus.PROCESSING.value:
+            if _lost_job(job, worker_id):
                 logger.warning(
                     "discarding results for inactive job job_id=%s status=%s",
                     job_id,
@@ -182,11 +246,14 @@ def process_job(
             job.status = JobStatus.COMPLETED.value
             job.finished_at = utc_now()
             job.heartbeat_at = job.finished_at
-            job.stdout_log_path = str(result.stdout_log_path)
-            job.stderr_log_path = str(result.stderr_log_path)
-            job.output_csv_path = str(result.output_csv_path)
+            job.stdout_log_path = published[0]
+            job.stderr_log_path = published[1]
+            job.output_csv_path = published[2]
+            video.content_sha256 = video.content_sha256 or digest
             db.commit()
 
+        if is_remote(location):
+            _store_thumbnails(video_id, video_path, settings, session_factory)
         logger.info(
             "processing job completed job_id=%s video_id=%s duration_seconds=%.3f detections=%s tracks=%s accepted_tracks=%s skipped_rows=%s",
             job_id,
@@ -209,8 +276,9 @@ def process_job(
     except Exception as exc:
         logger.exception("processing job failed job_id=%s video_id=%s", job_id, video_id)
         with session_factory() as db:
-            job = _get_job_for_update(db, job_id)
-            if job.status == JobStatus.PROCESSING.value:
+            # The video, and this job with it, may have been deleted in the meantime.
+            job = db.get(ProcessingJob, job_id, with_for_update=True)
+            if job is not None and not _lost_job(job, worker_id):
                 job.status = JobStatus.FAILED.value
                 job.finished_at = utc_now()
                 job.heartbeat_at = job.finished_at
@@ -218,6 +286,23 @@ def process_job(
                 if job.video is not None:
                     job.video.processing_status = VideoProcessingStatus.FAILED.value
                 db.commit()
+    finally:
+        files.close()
+
+
+def _store_thumbnails(video_id: uuid.UUID, source: Path, settings: Settings,
+                      session_factory: sessionmaker) -> None:
+    """Cut the fish previews while the footage is here, to save downloading it again.
+
+    The results are already committed. Whatever goes wrong, the web server can still
+    make the previews when somebody opens the video.
+    """
+
+    try:
+        with session_factory() as db:
+            generate_video_thumbnails(db, db.get(Video, video_id), settings, source=source)
+    except Exception:
+        logger.exception("fish previews were not stored video_id=%s", video_id)
 
 
 @dataclass
@@ -324,6 +409,20 @@ def run_worker_forever() -> None:
     finally:
         stop_event.set()
         heartbeat_thread.join(timeout=settings.worker_heartbeat_seconds + 1)
+
+
+def _duration_limit(video: Video, settings: Settings) -> float:
+    """How much footage to accept, for a video whose length was checked by its header.
+
+    A header can be wrong. Live recordings, and videos kept from before there was a
+    limit, are left alone: 0 means no limit.
+    """
+
+    limit = settings.max_upload_duration_seconds
+    recorded = video.duration_seconds
+    if not limit or video.is_live_recording or recorded is None or recorded > limit + 1:
+        return 0
+    return limit + 5
 
 
 def _get_job_for_update(db: Session, job_id: uuid.UUID) -> ProcessingJob:

@@ -10,14 +10,13 @@ import {
   MetricRow,
   Page,
   Panel,
-  Section,
   AppBarSlot,
 } from '@/components/layout/shell';
 import { PanelError, Skeleton, StatusText } from '@/components/base/feedback';
 import { AithneMark, RefreshIcon } from '@/icons';
 import { useConditionalPoll } from '@/hooks/use-poll';
 import { formatClock, formatCount } from '@/lib/format';
-import { ThemeToggle } from '@/components/layout/theme';
+import { DARK_MODE_ENABLED, ThemeToggle } from '@/components/layout/theme';
 
 import styles from './system.module.css';
 
@@ -101,8 +100,7 @@ export function SystemRoute() {
         />
       </MetricRow>
 
-      <Section title="Services">
-        <div className={styles.services}>
+      <div className={styles.columns}>
           <ServiceRow
             name="Detection worker"
             ok={status.worker.available}
@@ -123,8 +121,13 @@ export function SystemRoute() {
           {status.database.available ? null : (
             <ServiceRow name="Database" ok={false} message={status.database.message} facts={[]} />
           )}
-        </div>
-      </Section>
+
+        {DARK_MODE_ENABLED ? (
+          <Panel title="Colour theme" note="Dark suits long sessions in a dim room. Auto follows your computer.">
+            <ThemeToggle />
+          </Panel>
+        ) : null}
+      </div>
 
       {status.ready ? null : (
         <Panel title="Bringing the stack back up">
@@ -137,22 +140,8 @@ export function SystemRoute() {
         </Panel>
       )}
 
-      {/* One setting does not need a card around it; a rule is enough. */}
-      <Section title="Preferences">
-        <div className={styles.preference}>
-          <div>
-            <p className={styles.preferenceName}>Colour theme</p>
-            <p className="note">
-              Dark suits long sessions in a dim room. Auto follows the operating system.
-            </p>
-          </div>
-          <ThemeToggle />
-        </div>
-      </Section>
-
       {cvat.data?.enabled ? (
-        <Section title="Development: CVAT">
-          <Panel title={cvat.data.configured ? 'CVAT video sync is ready' : 'CVAT needs credentials'}>
+        <Panel title={cvat.data.configured ? 'CVAT video sync is ready' : 'CVAT needs credentials'}>
             <p className="note">
               New uploads can create CVAT tasks. Start VIAME processing from the video detail;
               its first results will appear in CVAT as suggestions for human review.
@@ -162,24 +151,18 @@ export function SystemRoute() {
                 Open CVAT
               </a>
             ) : null}
-          </Panel>
-        </Section>
+        </Panel>
       ) : null}
 
       {/* The one screen an operator opens to ask what this is, so it says. */}
-      <Section title="About">
-        <div className={styles.about}>
-          <AithneMark className={styles.aboutMark} />
-          <div>
-            <p className={styles.aboutName}>{BRAND}</p>
-            <p className="note">
-              Automated fish detection and review for underwater video. Detections come
-              from {gpu ? 'VIAME running on the GPU' : 'the mock detector'}; every track
-              on this stack is reviewed and confirmed by a person before it counts.
-            </p>
-          </div>
-        </div>
-      </Section>
+      <div className={styles.about}>
+        <AithneMark className={styles.aboutMark} />
+        <p className="note">
+          {BRAND} finds fish in underwater video and helps you review them. Detections come
+          from {gpu ? 'VIAME running on the GPU' : 'the mock detector'}; every track on this
+          stack is reviewed and confirmed by a person before it counts.
+        </p>
+      </div>
     </Page>
   );
 }
@@ -196,11 +179,7 @@ function ServiceRow({
   facts: [string, string][];
 }) {
   return (
-    <div className={styles.service}>
-      <div className={styles.serviceHead}>
-        <span className={styles.serviceName}>{name}</span>
-        {ok ? null : <StatusText status="failed">Down</StatusText>}
-      </div>
+    <Panel title={name} action={ok ? null : <StatusText status="failed">Down</StatusText>}>
       {ok ? null : <p className="note">{message}</p>}
       {facts.length > 0 ? (
         <dl className={styles.facts}>
@@ -212,6 +191,6 @@ function ServiceRow({
           ))}
         </dl>
       ) : null}
-    </div>
+    </Panel>
   );
 }

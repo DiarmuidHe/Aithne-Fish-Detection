@@ -8,8 +8,17 @@ import { useToast } from '@/components/base/toast';
 import { formatCount, plural } from '@/lib/format';
 import type { Selection } from '@/hooks/use-selection';
 
+import { DELETE_WARNING } from './delete-warning';
 import { ProcessingDialog } from './processing-dialog';
 import styles from './library.module.css';
+
+type BulkAction = 'process' | 'annotate' | 'delete';
+
+const PROGRESS_LABELS: Record<BulkAction, string> = {
+  process: 'Queueing',
+  annotate: 'Annotating',
+  delete: 'Deleting',
+};
 
 /**
  * The bulk bar only exists when something is selected. Four disabled buttons
@@ -20,21 +29,23 @@ export function BulkBar({
   onDone,
 }: {
   selection: Selection;
-  onDone: () => void;
+  /** Told which videos no longer exist, if any were deleted. */
+  onDone: (deletedIds: string[]) => void;
 }) {
   const toast = useToast();
-  const [busy, setBusy] = React.useState<null | { action: string; done: number; total: number }>(
+  const [busy, setBusy] = React.useState<null | { action: BulkAction; done: number; total: number }>(
     null,
   );
   const [confirmAnnotate, setConfirmAnnotate] = React.useState(false);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
   const [chooseModel, setChooseModel] = React.useState(false);
 
   if (selection.count === 0) return null;
 
-  async function run(action: 'process' | 'annotate', modelId?: string) {
+  async function run(action: BulkAction, modelId?: string) {
     const ids = selection.ids;
     setBusy({ action, done: 0, total: ids.length });
-    const results: { ok: boolean; error?: string }[] = [];
+    const results: { ok: boolean; error?: string; video_id?: string }[] = [];
     // One request per chunk keeps the progress bar honest without 200 round trips.
     const CHUNK = 20;
     for (let index = 0; index < ids.length; index += CHUNK) {
@@ -60,7 +71,9 @@ export function BulkBar({
       title:
         action === 'process'
           ? `${plural(succeeded, 'video')} queued`
-          : `${plural(succeeded, 'annotation')} generated`,
+          : action === 'delete'
+            ? `${plural(succeeded, 'video')} deleted`
+            : `${plural(succeeded, 'annotation')} generated`,
       description:
         failed.length > 0
           ? `${plural(failed.length, 'video')} failed: ${failed[0].error ?? 'see server logs'}`
@@ -68,7 +81,11 @@ export function BulkBar({
       type: failed.length > 0 ? 'error' : 'success',
       timeout: failed.length > 0 ? 0 : 5_000,
     });
-    onDone();
+    onDone(
+      action === 'delete'
+        ? results.flatMap((result) => (result.ok && result.video_id ? [result.video_id] : []))
+        : [],
+    );
   }
 
   function exportSelected(kind: ExportKind) {
@@ -111,6 +128,13 @@ export function BulkBar({
         }))}
       />
 
+      <Toolbar.Button
+        render={<Button variant="danger" size="small" disabled={busy !== null} />}
+        onClick={() => setConfirmDelete(true)}
+      >
+        Delete
+      </Toolbar.Button>
+
       <span className={styles.bulkSpacer} />
 
       <Toolbar.Button render={<Button variant="quiet" size="small" />} onClick={selection.clear}>
@@ -120,7 +144,7 @@ export function BulkBar({
       {busy ? (
         <div className={styles.bulkProgress}>
           <ProgressBar
-            label={busy.action === 'process' ? 'Queueing' : 'Annotating'}
+            label={PROGRESS_LABELS[busy.action]}
             value={busy.done}
             max={busy.total}
             valueLabel={`${busy.done} of ${busy.total}`}
@@ -138,6 +162,21 @@ export function BulkBar({
         onConfirm={() => {
           setConfirmAnnotate(false);
           void run('annotate');
+        }}
+      />
+      <Confirm
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete ${plural(selection.count, 'video')}?`}
+        description={
+          selection.hiddenCount > 0
+            ? `${DELETE_WARNING} ${selection.hiddenCount} of them are hidden by the current filters.`
+            : DELETE_WARNING
+        }
+        confirmLabel="Delete"
+        onConfirm={() => {
+          setConfirmDelete(false);
+          void run('delete');
         }}
       />
       <ProcessingDialog

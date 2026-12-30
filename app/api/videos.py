@@ -1,18 +1,18 @@
 from __future__ import annotations
 
 import uuid
-import mimetypes
 from datetime import datetime
 from pathlib import Path
 from dataclasses import asdict
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import Response as MediaResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings, get_settings
-from app.api.deps import AuthContext, get_user_db, require_user
+from app.api.deps import AuthContext, get_user_db, require_developer, require_user
+from app.api.media import media_response
 from app.db.models import FishTrack, LiveMonitorSession, Video, VideoProcessingStatus
 from app.api.live import session_data
 from app.api.tracks import clip_response
@@ -33,6 +33,10 @@ from app.schemas.track import (
     TrackThumbnailRead,
 )
 from app.schemas.video import (
+    UploadComplete,
+    UploadOptions,
+    UploadStart,
+    UploadTicket,
     VideoAnnotationRead,
     VideoFacets,
     VideoListRead,
@@ -52,9 +56,14 @@ from app.services.track_clip import (
     TrackClipError,
     existing_clip,
     generate_track_clips,
+    stored_clips,
 )
+from app.services import direct_upload
+from app.services.job_queue import JobDispatchError
+from app.services.storage import content_type_for, is_remote
 from app.services.track_thumbnail import generate_video_thumbnails
 from app.services.detection_models import DetectionModel, detection_models
+from app.services.video_deletion import delete_video
 from app.services.video_service import (
     ProcessingModelConflict, enqueue_video_processing, register_uploaded_video,
 )
@@ -82,8 +91,10 @@ async def create_video(
     db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> Video:
-    if sync_to_cvat and not cvat_configured(settings):
-        raise HTTPException(503, "CVAT development mode or credentials are not configured")
+    if sync_to_cvat:
+        require_developer(auth)
+        if not cvat_configured(settings):
+            raise HTTPException(503, "CVAT development mode or credentials are not configured")
     video = await register_uploaded_video(db=db, upload=file, settings=settings,
                                            owner_id=auth.user_id, camera_id=camera_id)
     if sync_to_cvat:
@@ -156,6 +167,47 @@ def list_videos(
     return [_video_list_row(video, aggregate) for video, aggregate in rows[offset:offset + limit]]
 
 
+@router.get("/upload-options", response_model=UploadOptions)
+def get_upload_options(settings: Settings = Depends(get_settings)) -> UploadOptions:
+    """How this server takes uploads, and the limits it will hold them to."""
+
+    return UploadOptions(
+        direct=settings.storage_backend == "s3",
+        max_bytes=settings.max_upload_bytes,
+        max_duration_seconds=settings.max_upload_duration_seconds or None,
+        extensions=sorted(settings.allowed_video_extension_set),
+    )
+
+
+@router.post("/uploads", response_model=UploadTicket, status_code=status.HTTP_201_CREATED)
+def start_direct_upload(
+    payload: UploadStart,
+    auth: AuthContext = Depends(require_user),
+    settings: Settings = Depends(get_settings),
+) -> UploadTicket:
+    """Permission to send one file straight to S3, for this account only."""
+
+    upload_id, form = direct_upload.start(payload.filename, payload.size_bytes, auth.user_id,
+                                          settings)
+    return UploadTicket(upload_id=upload_id, url=form.url, fields=form.fields,
+                        expires_in=form.expires_in)
+
+
+@router.post("/uploads/{upload_id}/complete", response_model=VideoRead,
+             status_code=status.HTTP_201_CREATED)
+def complete_direct_upload(
+    upload_id: uuid.UUID,
+    payload: UploadComplete,
+    auth: AuthContext = Depends(require_user),
+    db: Session = Depends(get_user_db),
+    settings: Settings = Depends(get_settings),
+) -> Video:
+    """Check what arrived in S3 and add it to this account's library."""
+
+    return direct_upload.finish(db, upload_id, payload.filename, auth.user_id, settings,
+                                camera_id=payload.camera_id or None)
+
+
 @router.get("/facets", response_model=VideoFacets)
 def get_video_facets(
     band: float = Query(DEFAULT_BORDERLINE_BAND, ge=0, le=1),
@@ -207,6 +259,14 @@ def get_video(video_id: uuid.UUID, db: Session = Depends(get_user_db)) -> Video:
     return _get_video_or_404(db, video_id)
 
 
+@router.delete("/{video_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_video(video_id: uuid.UUID, db: Session = Depends(get_user_db),
+                 settings: Settings = Depends(get_settings)) -> None:
+    """Permanently delete a video, its results and every file made from it."""
+
+    delete_video(db, video_id, settings)
+
+
 @router.post("/{video_id}/process", response_model=JobRead, status_code=status.HTTP_202_ACCEPTED)
 def create_processing_job(
     video_id: uuid.UUID,
@@ -221,6 +281,8 @@ def create_processing_job(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except ProcessingModelConflict as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except JobDispatchError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc)) from exc
 
 
 def requested_detection_model(settings: Settings, model_id: str | None) -> DetectionModel | None:
@@ -266,7 +328,7 @@ def get_annotated_video(
     download: bool = Query(False),
     db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
-) -> FileResponse:
+) -> MediaResponse:
     video = _get_video_or_404(db, video_id)
     _require_completed_processing(video)
 
@@ -277,12 +339,8 @@ def get_annotated_video(
     except AnnotationPathError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
-    return FileResponse(
-        path=path,
-        media_type=MEDIA_TYPE_MP4,
-        filename=f"{video.id}-annotated.mp4",
-        content_disposition_type="attachment" if download else "inline",
-    )
+    return media_response(path, settings, media_type=MEDIA_TYPE_MP4, download=download,
+                          filename=f"{video.id}-annotated.mp4")
 
 
 @router.post("/{video_id}/fish-clips", response_model=list[TrackClipRead])
@@ -320,7 +378,8 @@ def list_fish_clips(
     video = _get_video_or_404(db, video_id)
     tracks = _clip_tracks(db, video, accepted_only)
     by_id = {track.id: track for track in tracks}
-    clips = [existing_clip(track, settings) for track in tracks]
+    stored = stored_clips(video.id, settings)
+    clips = [existing_clip(track, settings, stored) for track in tracks]
     return [clip_response(clip, by_id.get(clip.track_id)) for clip in clips if clip is not None]
 
 
@@ -348,11 +407,15 @@ def list_track_thumbnails(
 def get_source_video(video_id: uuid.UUID, db: Session = Depends(get_user_db),
                      settings: Settings = Depends(get_settings)):
     video = _get_video_or_404(db, video_id)
+    if is_remote(video.storage_path):
+        name = Path(video.storage_path).name
+        return media_response(video.storage_path, settings, media_type=content_type_for(name),
+                              filename=f"{video.id}{Path(name).suffix}")
     path = Path(video.storage_path).resolve()
     if not path.is_relative_to(settings.upload_root.resolve()) or not path.is_file():
         raise HTTPException(404, "Source video unavailable")
-    return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
-                        filename=f"{video.id}{path.suffix}", content_disposition_type="inline")
+    return media_response(path, settings, media_type=content_type_for(path.name),
+                          filename=f"{video.id}{path.suffix}")
 
 
 @router.get("/{video_id}/source-session")

@@ -23,9 +23,10 @@ import {
   StatusText,
 } from '@/components/base/feedback';
 import { MediaGrid, MediaTile } from '@/components/base/media-grid';
+import { PopoverPanel } from '@/components/base/popups';
 import { SingleSelect } from '@/components/base/select';
 import { ColumnChart } from '@/components/charts/bar-chart';
-import { AppBarSlot, Band, Page } from '@/components/layout/shell';
+import { AppBarSlot, Page, Panel } from '@/components/layout/shell';
 import { useToast } from '@/components/base/toast';
 import { ChevronRightIcon, PlayIcon, StopIcon } from '@/icons';
 import { useDocumentVisible } from '@/hooks/use-poll';
@@ -35,6 +36,9 @@ import { SpeciesNameplate, SpeciesThumb } from '@/features/species/species-refer
 import { AssignSpeciesButton } from '@/features/species/species-selector';
 
 import styles from './live.module.css';
+
+/** Enough to see what has been passing; the rest are one click away. */
+const GALLERY_PREVIEW = 9;
 
 const OPEN_STATUSES = new Set(['queued', 'starting', 'running', 'reconnecting', 'stopping']);
 
@@ -53,13 +57,8 @@ const STATE_ORDER: Record<string, number> = { live: 0, unknown: 1, idle: 2, offl
 type GallerySort = 'recent' | 'duration' | 'confidence';
 
 /*
- * Live monitoring is an observation station, not a page of cards.
- *
- * The camera toolbar, the footage, the counts and the lag line are one dark
- * console slab running the full width of the workspace, divided internally by
- * hairlines. It takes the marine spine's own ground, so the instrument reads as
- * continuous with the rail rather than as a widget sitting on paper. Below it,
- * on light ground, sits the record of what swam past.
+ * Camera and settings, then the footage with its counts beside it, then the
+ * fish that swam past.
  */
 
 export function LiveRoute() {
@@ -75,6 +74,7 @@ export function LiveRoute() {
   const [gallerySpecies, setGallerySpecies] = React.useState<string[]>([]);
   const [identifiedOnly, setIdentifiedOnly] = React.useState<string[]>([]);
   const [gallerySort, setGallerySort] = React.useState<GallerySort>('recent');
+  const [showAll, setShowAll] = React.useState(false);
 
   const sources = useQuery({ queryKey: ['live-sources'], queryFn: fetchLiveSources });
 
@@ -206,7 +206,7 @@ export function LiveRoute() {
   const activeLabel = sources.data?.sources.find((source) => source.key === effectiveKey)?.label;
 
   return (
-    <Page width="full">
+    <Page>
       {/* Start and stop are the page's primary actions, so they live in the bar. */}
       <AppBarSlot area="context">
         <span>{activeLabel ?? 'No camera selected'}</span>
@@ -232,13 +232,7 @@ export function LiveRoute() {
         </Button>
       </AppBarSlot>
 
-      {/*
-        * --- The console. Toolbar, footage, counts and lag on one dark slab.
-        * Every semantic token is remapped to the chrome family inside it, so
-        * the selects, number fields and the activity chart come along without
-        * a second set of styles.
-        */}
-      <div className={styles.console}>
+      <section className={styles.controls} aria-label="Camera and settings">
         <div className={styles.toolbar}>
           <SingleSelect
             label="Camera"
@@ -262,10 +256,19 @@ export function LiveRoute() {
           />
 
           {fishial?.enabled ? (
-            <>
-              <span className={styles.toolbarRule} aria-hidden="true" />
+            <PopoverPanel
+              title="Species identification"
+              trigger={
+                <Button>
+                  {speciesTarget
+                    ? `Identify species: first ${speciesTarget}`
+                    : 'Identify species: off'}
+                </Button>
+              }
+            >
+              <div className={styles.speciesSettings}>
               <NumberInput
-                label="Identify species for the first"
+                label="Fish to identify"
                 min={0}
                 max={fishial.max_fish_per_session}
                 value={speciesTarget}
@@ -276,7 +279,7 @@ export function LiveRoute() {
                 }}
               />
               <NumberInput
-                label="Clear frames per fish"
+                label="Pictures per fish"
                 min={1}
                 max={20}
                 value={framesPerFish}
@@ -284,24 +287,23 @@ export function LiveRoute() {
                 onChange={setFramesPerFish}
               />
               <p className={styles.toolbarNote}>
-                0 = off. Sends fish crops to the Fishial identification service; each frame
-                uses one API call.
+                Sends pictures of the first fish seen to the Fishial service, which suggests a
+                name. Each picture uses one API call. Set the first number to 0 to turn it off.
               </p>
-            </>
+              </div>
+            </PopoverPanel>
           ) : null}
 
-          <p className={styles.toolbarGuard}>
-            {isRunning && fishial?.enabled
-              ? 'Stop monitoring to change the camera or species identification.'
-              : isRunning
-                ? 'Stop monitoring to switch to another camera.'
-                : 'One camera at a time.'}
-          </p>
+          {isRunning ? (
+            <p className={styles.toolbarNote}>Stop monitoring to change these.</p>
+          ) : null}
         </div>
 
         <CameraDirectory sources={sources.data?.sources ?? []} health={health.data} />
+      </section>
 
         <div className={styles.body}>
+          <div className={styles.footage}>
           <div className={styles.stage}>
             {session?.annotated_stream_url ? (
               <img
@@ -341,10 +343,53 @@ export function LiveRoute() {
             ) : null}
           </div>
 
-          {/*
-            * The counts belong to the footage beside them, so they share its
-            * slab and are separated from it by a rule rather than by a gap.
-            */}
+        <p
+          className={styles.statusLine}
+          role="status"
+          aria-live="polite"
+          data-running={isRunning || undefined}
+        >
+          {!enabled ? (
+            'Live monitoring is disabled. Enable LIVE_MONITOR_ENABLED on the API and live worker.'
+          ) : !available ? (
+            'Live monitoring needs the VIAME worker in GPU mode. This deployment uses mock detections.'
+          ) : !session ? (
+            `Ready to monitor ${activeLabel ?? 'the camera'}.`
+          ) : !isRunning ? (
+            'Monitoring has stopped. This is the last frame it analyzed.'
+          ) : (
+            <>
+              <span className={styles.lag}>
+                {session.lag_seconds === null
+                  ? 'Waiting for frames'
+                  : `${session.lag_seconds.toFixed(1)}s since the latest analyzed frame`}
+              </span>
+              {session.reconnect_count > 0 ? (
+                <span className={styles.lag}>{plural(session.reconnect_count, 'reconnect')}</span>
+              ) : null}
+              {session.dropped_segments > 0 ? (
+                <span className={styles.lag}>
+                  {plural(session.dropped_segments, 'skipped segment')}
+                </span>
+              ) : null}
+              {!isStopping && session.max_session_seconds > 0 ? (
+                <span className={styles.lag}>
+                  Stops automatically after {Math.round(session.max_session_seconds / 6) / 10} min
+                </span>
+              ) : null}
+              {session.status === 'queued' ? (
+                <span className={styles.lagNote}>Waiting for the live worker</span>
+              ) : null}
+              {isStopping ? (
+                <span className={styles.lagNote}>
+                  Finishing the segment it is already analyzing, then stopping
+                </span>
+              ) : null}
+            </>
+          )}
+        </p>
+          </div>
+
           <aside className={styles.side} aria-label="Session activity">
             {activity.data ? (
               <>
@@ -375,7 +420,7 @@ export function LiveRoute() {
 
                 <div className={styles.activity}>
                   <p className={styles.activityHead}>
-                    <span className="label">Activity</span>
+                    <span className={styles.activityTitle}>Activity</span>
                     <span className={styles.activityRange}>
                       Last {activity.data.window_seconds}s analyzed
                     </span>
@@ -391,12 +436,12 @@ export function LiveRoute() {
                 </div>
               </>
             ) : session ? (
-              <div className={styles.sidePad}>
+              <div>
                 <Skeleton height={180} radius={6} />
               </div>
             ) : (
               <div className={styles.sideIdle}>
-                <p className="label">Not monitoring</p>
+                <h2>Not monitoring</h2>
                 <p className={styles.sideIdleBody}>
                   Counts and the activity trace appear here once a session is open.
                 </p>
@@ -404,46 +449,6 @@ export function LiveRoute() {
             )}
           </aside>
         </div>
-
-        {/* The lag line: the bottom rail of the instrument. */}
-        <p
-          className={styles.statusLine}
-          role="status"
-          aria-live="polite"
-          data-running={isRunning || undefined}
-        >
-          {!enabled ? (
-            'Live monitoring is disabled. Enable LIVE_MONITOR_ENABLED on the API and live worker.'
-          ) : !available ? (
-            'Live monitoring needs the VIAME worker in GPU mode. This deployment uses mock detections.'
-          ) : !session ? (
-            `Ready to monitor ${activeLabel ?? 'the camera'}.`
-          ) : (
-            <>
-              <span className={styles.lag}>
-                {session.lag_seconds === null
-                  ? 'Waiting for frames'
-                  : `${session.lag_seconds.toFixed(1)}s since the latest analyzed frame`}
-              </span>
-              <span className={styles.lag}>{session.reconnect_count} reconnects</span>
-              <span className={styles.lag}>{session.dropped_segments} skipped segments</span>
-              {isRunning && !isStopping && session.max_session_seconds > 0 ? (
-                <span className={styles.lag}>
-                  Stops automatically after {Math.round(session.max_session_seconds / 6) / 10} min
-                </span>
-              ) : null}
-              {session.status === 'queued' ? (
-                <span className={styles.lagNote}>Waiting for the live worker</span>
-              ) : null}
-              {isStopping ? (
-                <span className={styles.lagNote}>
-                  Finishing the segment it is already analyzing, then stopping
-                </span>
-              ) : null}
-            </>
-          )}
-        </p>
-      </div>
 
       {session?.worker_stale ? (
         <PanelError
@@ -455,13 +460,9 @@ export function LiveRoute() {
       ) : null}
 
       {session ? (
-        <Band
-          tone="sunken"
-          label="Finalised fish histories"
-          note={`A history finishes after about ${session.lost_track_seconds}s without a detection, or when monitoring stops. Latest 50 shown.`}
-          action={
-            <span className={styles.shownCount}>{formatCount(galleryTracks.length)} shown</span>
-          }
+        <Panel
+          title="Fish seen"
+          note={`Each fish appears here about ${session.lost_track_seconds} seconds after it leaves the frame. The latest 50 are kept.`}
         >
           <div className={styles.galleryFilters}>
             <SingleSelect
@@ -502,17 +503,26 @@ export function LiveRoute() {
               }
             />
           ) : (
-            <MediaGrid size="large">
-              {galleryTracks.map((track) => (
-                <LiveTile key={track.id} track={track} />
-              ))}
-            </MediaGrid>
+            <>
+              <MediaGrid size="large">
+                {(showAll ? galleryTracks : galleryTracks.slice(0, GALLERY_PREVIEW)).map((track) => (
+                  <LiveTile key={track.id} track={track} />
+                ))}
+              </MediaGrid>
+              {galleryTracks.length > GALLERY_PREVIEW ? (
+                <div className={styles.galleryMore}>
+                  <Button onClick={() => setShowAll(!showAll)}>
+                    {showAll ? 'Show fewer' : `Show all ${galleryTracks.length}`}
+                  </Button>
+                </div>
+              ) : null}
+            </>
           )}
-        </Band>
+        </Panel>
       ) : null}
 
       {session?.species_id.enabled && species.data ? (
-        <Band label="Species identification" note="Names supplied by the Fishial service">
+        <Panel title="Species identification" note="Names supplied by the Fishial service">
           <dl className={styles.speciesList}>
             {species.data.species.map((entry) => (
               <div className={styles.speciesRow} key={entry.species}>
@@ -539,7 +549,7 @@ export function LiveRoute() {
               .map(([reason, count]) => `, ${count} ${reason}`)
               .join('')}
           </p>
-        </Band>
+        </Panel>
       ) : null}
     </Page>
   );
@@ -595,7 +605,7 @@ function CameraDirectory({
         }}
       >
         <ChevronRightIcon className={styles.directoryChevron} data-open={open || undefined} />
-        <span className="label">Cameras</span>
+        <span>All cameras</span>
         <span className={styles.directoryCount}>{summary}</span>
       </button>
 

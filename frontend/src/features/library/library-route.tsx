@@ -2,9 +2,10 @@ import * as React from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { VideoListRow } from '@/api/types';
+import type { Video, VideoListRow } from '@/api/types';
 import {
   annotateVideo,
+  deleteVideo,
   fetchFacets,
   fetchVideos,
   startProcessing,
@@ -13,6 +14,7 @@ import {
 import { Button } from '@/components/base/button';
 import { Check } from '@/components/base/controls';
 import { PanelError } from '@/components/base/feedback';
+import { Confirm } from '@/components/base/popups';
 import { useToast } from '@/components/base/toast';
 import { AppBarSlot } from '@/components/layout/shell';
 import { UploadIcon } from '@/icons';
@@ -23,6 +25,7 @@ import { formatCount } from '@/lib/format';
 import { VideoDetail } from '@/features/video-detail/video-detail';
 
 import { BulkBar } from './bulk-bar';
+import { DELETE_WARNING } from './delete-warning';
 import { FilterBar, FilterChips } from './filter-bar';
 import { PAGE_SIZE, isFiltered, toQueryParams } from './filter-state';
 import { ProcessingDialog } from './processing-dialog';
@@ -43,7 +46,11 @@ export function LibraryRoute() {
   const { filters, dispatch, replace, query } = useFilters();
   const [uploadOpen, setUploadOpen] = React.useState(false);
   const [processingVideo, setProcessingVideo] = React.useState<VideoListRow>();
+  const [deletingVideo, setDeletingVideo] = React.useState<Video>();
   const [railWidth, setRailWidth] = React.useState(() => readRailWidth());
+
+  // The open recording can take the whole page; the list stays mounted behind it.
+  const expanded = Boolean(videoId) && params.get('expanded') === '1';
 
   const queryParams = React.useMemo(() => toQueryParams(filters), [filters]);
 
@@ -93,25 +100,52 @@ export function LibraryRoute() {
       toast.add({ title: 'Annotation failed', description: message(error), type: 'error' }),
   });
 
+  function closeVideo() {
+    // The next recording opens beside the list again.
+    const next = new URLSearchParams(params);
+    next.delete('expanded');
+    navigate(`/library?${next.toString()}`);
+  }
+
+  function forgetVideos(ids: string[]) {
+    // Closed first, so the open pane does not ask for a video that has gone.
+    if (videoId && ids.includes(videoId)) closeVideo();
+    selection.setMany(ids, false);
+    for (const id of ids) queryClient.removeQueries({ queryKey: ['video', id], type: 'inactive' });
+    for (const key of ['videos', 'facets', 'library-analytics']) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  }
+
+  const remove = useMutation({
+    mutationFn: (video: Video) => deleteVideo(video.id),
+    onSuccess: (_, video) => {
+      forgetVideos([video.id]);
+      toast.add({ title: `${video.original_filename} deleted`, type: 'success' });
+    },
+    onError: (error) =>
+      toast.add({ title: 'Could not delete the video', description: message(error), type: 'error' }),
+  });
+
   const filtered = videos.data?.filtered ?? 0;
   const total = videos.data?.total ?? 0;
   const firstRow = filtered === 0 ? 0 : (filters.page - 1) * PAGE_SIZE + 1;
   const lastRow = Math.min(filtered, filters.page * PAGE_SIZE);
   const pageCount = Math.max(1, Math.ceil(filtered / PAGE_SIZE));
 
+  // Deleting everything on the last page would otherwise leave an empty page open.
+  const pastTheEnd = videos.isSuccess && !videos.isPlaceholderData && filters.page > pageCount;
+  React.useEffect(() => {
+    if (pastTheEnd) dispatch({ type: 'patch', patch: { page: pageCount } });
+  }, [pastTheEnd, pageCount, dispatch]);
+
   return (
     <div
       className={styles.layout}
       style={{ ['--rail' as string]: `${railWidth}px` }}
       data-detail-open={videoId ? '' : undefined}
+      data-detail-expanded={expanded ? '' : undefined}
     >
-      {/* The bar carries the page identity; the pane below carries the work. */}
-      <AppBarSlot area="context">
-        <span className="num">{formatCount(filtered)}</span>
-        <span>of</span>
-        <span className="num">{formatCount(total)}</span>
-        <span>recordings</span>
-      </AppBarSlot>
       <AppBarSlot area="actions">
         <Button variant="primary" size="small" onClick={() => setUploadOpen(true)}>
           <UploadIcon />
@@ -175,6 +209,7 @@ export function LibraryRoute() {
               onAnnotate: (video) => annotate.mutate(video),
               onExport: (video) =>
                 window.location.assign(videoExportUrl(video.id, 'summary')),
+              onDelete: setDeletingVideo,
             }}
             empty={
               <LibraryEmptyState
@@ -216,7 +251,8 @@ export function LibraryRoute() {
 
         <BulkBar
           selection={selection}
-          onDone={() => {
+          onDone={(deletedIds) => {
+            if (deletedIds.length > 0) return forgetVideos(deletedIds);
             void queryClient.invalidateQueries({ queryKey: ['videos'] });
             void queryClient.invalidateQueries({ queryKey: ['video'] });
             void queryClient.invalidateQueries({ queryKey: ['facets'] });
@@ -224,54 +260,75 @@ export function LibraryRoute() {
         />
       </div>
 
-      <div
-        className={styles.resizer}
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize the video list"
-        // A focusable separator is a window splitter, and must report its value.
-        aria-valuenow={Math.round(railWidth)}
-        aria-valuemin={MIN_RAIL}
-        aria-valuemax={MAX_RAIL}
-        aria-valuetext={`${Math.round(railWidth)} pixels`}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          const start = event.clientX;
-          const startWidth = railWidth;
-          const element = event.currentTarget;
-          element.setPointerCapture(event.pointerId);
-          element.dataset.dragging = '';
-          const move = (moveEvent: PointerEvent) => {
-            const next = Math.min(MAX_RAIL, Math.max(MIN_RAIL, startWidth + moveEvent.clientX - start));
-            setRailWidth(next);
-          };
-          const up = () => {
-            delete element.dataset.dragging;
-            window.removeEventListener('pointermove', move);
-            window.removeEventListener('pointerup', up);
-            storeRailWidth();
-          };
-          window.addEventListener('pointermove', move);
-          window.addEventListener('pointerup', up);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowLeft') setRailWidth((width) => Math.max(MIN_RAIL, width - 16));
-          if (event.key === 'ArrowRight') setRailWidth((width) => Math.min(MAX_RAIL, width + 16));
-        }}
-      />
+      {/* With nothing open the list has the page to itself. */}
+      {videoId ? (
+        <>
+          <div
+            className={styles.resizer}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize the video list"
+            // A focusable separator is a window splitter, and must report its value.
+            aria-valuenow={Math.round(railWidth)}
+            aria-valuemin={MIN_RAIL}
+            aria-valuemax={MAX_RAIL}
+            aria-valuetext={`${Math.round(railWidth)} pixels`}
+            tabIndex={0}
+            onPointerDown={(event) => {
+              const start = event.clientX;
+              const startWidth = railWidth;
+              const element = event.currentTarget;
+              element.setPointerCapture(event.pointerId);
+              element.dataset.dragging = '';
+              const move = (moveEvent: PointerEvent) => {
+                const next = Math.min(MAX_RAIL, Math.max(MIN_RAIL, startWidth + moveEvent.clientX - start));
+                setRailWidth(next);
+              };
+              const up = () => {
+                delete element.dataset.dragging;
+                window.removeEventListener('pointermove', move);
+                window.removeEventListener('pointerup', up);
+                storeRailWidth();
+              };
+              window.addEventListener('pointermove', move);
+              window.addEventListener('pointerup', up);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft') setRailWidth((width) => Math.max(MIN_RAIL, width - 16));
+              if (event.key === 'ArrowRight') setRailWidth((width) => Math.min(MAX_RAIL, width + 16));
+            }}
+          />
 
-      <div className={styles.detailPane}>
-        <VideoDetail
-          videoId={videoId}
-          onClose={() => navigate(`/library?${params.toString()}`)}
-          filtersApplied={isFiltered(filters)}
-        />
-      </div>
+          <div className={styles.detailPane}>
+            <VideoDetail
+              videoId={videoId}
+              expanded={expanded}
+              onClose={closeVideo}
+              onDelete={setDeletingVideo}
+              deleting={remove.isPending && remove.variables.id === videoId}
+              filtersApplied={isFiltered(filters)}
+            />
+          </div>
+        </>
+      ) : null}
 
       <UploadDialog
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         onUploaded={(id) => navigate(`/library/${id}?${params.toString()}`)}
+      />
+      <Confirm
+        open={deletingVideo !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setDeletingVideo(undefined);
+        }}
+        title={`Delete ${deletingVideo?.original_filename ?? 'this video'}?`}
+        description={DELETE_WARNING}
+        confirmLabel="Delete"
+        onConfirm={() => {
+          if (deletingVideo) remove.mutate(deletingVideo);
+          setDeletingVideo(undefined);
+        }}
       />
       {processingVideo ? (
         <ProcessingDialog
@@ -303,7 +360,7 @@ function readRailWidth(): number {
   } catch {
     // Fall through to the default.
   }
-  return 440;
+  return 420;
 }
 
 function message(error: unknown): string {

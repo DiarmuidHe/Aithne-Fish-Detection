@@ -4,7 +4,7 @@
   justify-content: center;
   gap: var(--space-2);
   height: var(--control-height);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-4);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
@@ -102,10 +102,8 @@
 }
 
 .small {
-  height: 26px;
-  padding: 0 var(--space-2);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-3);
 }
 
 .iconOnly {
@@ -114,7 +112,8 @@
 }
 
 .small.iconOnly {
-  width: 26px;
+  width: var(--control-height-sm);
+  padding: 0;
 }
 
 .link {

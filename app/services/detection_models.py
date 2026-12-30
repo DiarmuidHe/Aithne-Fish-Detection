@@ -9,6 +9,8 @@ from typing import Literal
 from app.config import Settings
 
 DEFAULT_MODEL_ID = "default"
+# The one model packed into the Lambda image (Dockerfile.lambda).
+LAMBDA_MODEL_ID = "smartbay-round-3"
 VIAME_DEIM = Path(__file__).resolve().parents[1] / "viame_pipelines/tracker_fish_no_motion.pipe"
 VIAME_FUSION = Path("configs/pipelines/tracker_default_fish_fusion.pipe")
 
@@ -26,6 +28,9 @@ class DetectionModel:
     requires_review: bool = False
 
     def unavailable_reason(self, settings: Settings) -> str | None:
+        if settings.job_queue_backend == "sqs":
+            # The weights are in Lambda's image, not on the server answering this.
+            return None if self.id == LAMBDA_MODEL_ID else "This model does not run on AWS."
         if self.engine == "viame":
             if self.id != DEFAULT_MODEL_ID and settings.effective_deployment_mode == "mock":
                 return "Requires a VIAME GPU worker."
@@ -69,7 +74,8 @@ def detection_models(settings: Settings) -> dict[str, DetectionModel]:
     local = settings.detection_model_root
     weights = [
         ("smartbay-round-3", "SmartBay Round 3", "rfdetr", "RF-DETR Nano trained on SmartBay archive footage.",
-         rounds / "round-3-train/models/rfdetr-nano-round-3-train/train/checkpoint_best_total.pth",
+         settings.smartbay_round_3_checkpoint
+         or rounds / "round-3-train/models/rfdetr-nano-round-3-train/train/checkpoint_best_total.pth",
          "963efccf08303d8e228ebc78437f6fcb8340f22da0914d68b105acc5c7203d4a", 0.45),
         ("smartbay-round-2", "SmartBay Round 2", "rfdetr", "The previous SmartBay RF-DETR Nano training round.",
          rounds / "round-2-train/models/rfdetr-nano-round-2-train/train/checkpoint_best_total.pth",
@@ -104,4 +110,6 @@ def detection_models(settings: Settings) -> dict[str, DetectionModel]:
             model_id, label, engine, description, Path(f"{engine}-bytetrack"),
             checkpoint, digest, threshold, requires_review=model_id == "megalodon",
         )
+    if settings.job_queue_backend == "sqs":
+        return {LAMBDA_MODEL_ID: models[LAMBDA_MODEL_ID]}
     return models

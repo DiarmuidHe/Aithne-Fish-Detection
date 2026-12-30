@@ -417,6 +417,8 @@ def test_another_accounts_records_look_like_they_do_not_exist(
     ids = add_footage(db_session_factory, bob)
     test_settings.cvat_dev_mode = True
     test_settings.cvat_username, test_settings.cvat_password = "u", SecretStr("p")
+    # An admin gets the tools, but still not other people's footage.
+    assert manage.main(["set-role", "alice", "admin"], db_session_factory) == 0
     login(anonymous)
     bodies = {
         "/tracks/{track_id}/review": {"review_state": "accepted"},

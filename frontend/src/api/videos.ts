@@ -1,4 +1,4 @@
-import { postJson, request, requestWithResponse, toQuery, type QueryValue } from './client';
+import { ApiError, postJson, request, requestWithResponse, toQuery, type QueryValue } from './client';
 import type {
   BatchResponse,
   LibraryAnalyticsRow,
@@ -6,6 +6,8 @@ import type {
   TrackClip,
   TrackSummary,
   TrackThumbnail,
+  UploadOptions,
+  UploadTicket,
   Video,
   VideoAnalytics,
   VideoAnnotation,
@@ -78,6 +80,10 @@ export function startProcessing(videoId: string, modelId?: string) {
   });
 }
 
+export function deleteVideo(videoId: string): Promise<void> {
+  return request(`/videos/${encodeURIComponent(videoId)}`, { method: 'DELETE' });
+}
+
 export function annotateVideo(videoId: string): Promise<VideoAnnotation> {
   return request<VideoAnnotation>(`/videos/${encodeURIComponent(videoId)}/annotate`, {
     method: 'POST',
@@ -103,7 +109,69 @@ export function fetchTrackThumbnails(videoId: string): Promise<TrackThumbnail[]>
   return request<TrackThumbnail[]>(`/videos/${encodeURIComponent(videoId)}/thumbnails`);
 }
 
-export function uploadVideo(file: File, cameraId: string, syncToCvat = false): Promise<Video> {
+export function fetchUploadOptions(): Promise<UploadOptions> {
+  return request<UploadOptions>('/videos/upload-options');
+}
+
+/**
+ * Send one video. On AWS the file goes straight to the storage bucket and the
+ * server then checks what arrived; elsewhere it goes to the server itself.
+ */
+export async function uploadVideo(
+  file: File,
+  cameraId: string,
+  syncToCvat = false,
+  onProgress?: (fraction: number) => void,
+): Promise<Video> {
+  const { direct } = await fetchUploadOptions();
+  if (!direct) return uploadToServer(file, cameraId, syncToCvat);
+
+  const ticket = await postJson<UploadTicket>('/videos/uploads', {
+    filename: file.name,
+    size_bytes: file.size,
+  });
+  await sendToBucket(ticket, file, onProgress);
+  return postJson<Video>(`/videos/uploads/${encodeURIComponent(ticket.upload_id)}/complete`, {
+    filename: file.name,
+    camera_id: cameraId.trim() || null,
+  });
+}
+
+/** XMLHttpRequest because `fetch` cannot report how much of a body has been sent. */
+function sendToBucket(
+  ticket: UploadTicket,
+  file: File,
+  onProgress?: (fraction: number) => void,
+): Promise<void> {
+  const body = new FormData();
+  for (const [name, value] of Object.entries(ticket.fields)) body.append(name, value);
+  // S3 ignores every field after the file, so it goes last.
+  body.append('file', file);
+  return new Promise((resolve, reject) => {
+    const http = new XMLHttpRequest();
+    http.open('POST', ticket.url);
+    http.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(event.loaded / event.total);
+    };
+    http.onload = () => {
+      if (http.status >= 200 && http.status < 300) return resolve();
+      const tooLarge = http.responseText.includes('EntityTooLarge');
+      reject(
+        new ApiError(
+          tooLarge
+            ? 'This file is larger than the upload limit.'
+            : 'Storage refused the upload. Try again.',
+          http.status,
+        ),
+      );
+    };
+    http.onerror = () =>
+      reject(new ApiError('The connection to storage was lost. Check your network and try again.', 0));
+    http.send(body);
+  });
+}
+
+function uploadToServer(file: File, cameraId: string, syncToCvat: boolean): Promise<Video> {
   const body = new FormData();
   body.append('file', file);
   if (cameraId.trim()) body.append('camera_id', cameraId.trim());
@@ -111,7 +179,7 @@ export function uploadVideo(file: File, cameraId: string, syncToCvat = false): P
   return request<Video>('/videos', { method: 'POST', body });
 }
 
-export function runBatch(action: 'process' | 'annotate', videoIds: string[], modelId?: string) {
+export function runBatch(action: 'process' | 'annotate' | 'delete', videoIds: string[], modelId?: string) {
   return postJson<BatchResponse>(`/batch/${action}`, { video_ids: videoIds, model_id: modelId });
 }
 

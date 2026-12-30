@@ -1,0 +1,12 @@
+{
+  "CORSRules": [
+    {
+      "ID": "aithne-site-uploads-and-playback",
+      "AllowedOrigins": ["https://SITE_DOMAIN"],
+      "AllowedMethods": ["GET", "HEAD", "POST"],
+      "AllowedHeaders": ["*"],
+      "ExposeHeaders": ["ETag", "Content-Length", "Content-Range", "Accept-Ranges"],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+}

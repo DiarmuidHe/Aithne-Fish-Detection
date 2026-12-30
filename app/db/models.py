@@ -60,6 +60,10 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=text("true"), nullable=False
     )
+    # One of app.services.auth.ROLES. It opens tools, never other people's footage.
+    role: Mapped[str] = mapped_column(
+        String(16), default="user", server_default="user", nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

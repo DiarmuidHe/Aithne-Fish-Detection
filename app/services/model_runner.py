@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
@@ -12,6 +13,9 @@ from pathlib import Path
 from app.config import Settings
 from app.services.detection_models import DetectionModel
 from app.services.viame_runner import VIAMERunner, VIAMERunnerError, VIAMERunResult, _captured_text
+from app.workers.model_inference import TOO_LONG_EXIT_CODE
+
+logger = logging.getLogger(__name__)
 
 
 class ModelRunner(VIAMERunner):
@@ -39,6 +43,8 @@ class ModelRunner(VIAMERunner):
             "--new", str(settings.viame_tracker_new_track_threshold),
             "--buffer", str(settings.viame_tracker_buffer_frames),
         ]
+        if settings.max_upload_duration_seconds:
+            command += ["--max-seconds", str(settings.max_upload_duration_seconds)]
         env = os.environ | {
             "YOLO_OFFLINE": "true", "YOLO_AUTOINSTALL": "false", "HF_HUB_OFFLINE": "1",
             "YOLO_CONFIG_DIR": str(run_dir.resolve()),
@@ -55,7 +61,12 @@ class ModelRunner(VIAMERunner):
             raise VIAMERunnerError(f"{model.label} timed out. See worker logs.") from exc
         stdout.write_text(result.stdout, encoding="utf-8")
         stderr.write_text(result.stderr, encoding="utf-8")
+        if result.returncode == TOO_LONG_EXIT_CODE:
+            raise VIAMERunnerError("This video is longer than the upload limit.")
         if result.returncode != 0 or not output.is_file():
+            # On Lambda the log file above is deleted with the rest of the job's files.
+            logger.error("model failed job_id=%s exit_code=%s stderr=%s", job_id,
+                         result.returncode, result.stderr[-4000:])
             raise VIAMERunnerError(f"{model.label} failed during inference. See worker logs.")
         return VIAMERunResult(
             run_dir.parent, run_dir, output, stdout, stderr, 0, time.monotonic() - started,

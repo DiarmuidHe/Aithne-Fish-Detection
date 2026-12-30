@@ -65,6 +65,7 @@ def get_system_status(
             species_identification=_species_identification(settings),
         )
 
+    on_lambda = settings.job_queue_backend == "sqs"
     now = datetime.now(UTC)
     cutoff = now - timedelta(seconds=settings.worker_stale_after_seconds)
     heartbeats = list(
@@ -90,8 +91,12 @@ def get_system_status(
             .group_by(ProcessingJob.status)
         ).all()
     )
-    worker_available = bool(matching)
-    if worker_available:
+    # Lambda starts when there is work, so no heartbeat between jobs is not a fault.
+    worker_available = bool(matching) or on_lambda
+    if on_lambda:
+        worker_message = ("Videos are processed on AWS Lambda. After a quiet spell the first "
+                          "one waits a few minutes while a GPU starts")
+    elif worker_available:
         worker_message = f"{len(matching)} {mode} worker{'s' if len(matching) != 1 else ''} available"
     elif other_mode_workers:
         worker_message = f"No {mode} worker is available; a worker for another mode is running"
@@ -108,7 +113,8 @@ def get_system_status(
             "expected_mode": mode,
             "active_workers": len(matching),
             "other_mode_workers": other_mode_workers,
-            "current_jobs": sum(1 for heartbeat in matching if heartbeat.current_job_id is not None),
+            "current_jobs": (queue_counts.get(JobStatus.PROCESSING.value, 0) if on_lambda else
+                             sum(1 for heartbeat in matching if heartbeat.current_job_id is not None)),
             "last_seen_at": last_seen_at,
             "seconds_since_last_seen": seconds_since_last_seen,
             "message": worker_message,

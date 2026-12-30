@@ -8,16 +8,15 @@
 .header {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-5) var(--space-3);
+  gap: var(--space-4);
+  padding: var(--space-5);
   background: var(--surface-raised);
-  border-bottom: 1px solid var(--hairline);
   flex: none;
 }
 
 .titleRow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-3);
 }
 
@@ -35,16 +34,11 @@
 .meta {
   display: flex;
   align-items: center;
-  gap: var(--space-1) var(--space-3);
+  gap: var(--space-1) var(--space-4);
   flex-wrap: wrap;
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
   color: var(--ink-muted);
-}
-
-.metaValue {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
 }
 
 .actions {
@@ -58,7 +52,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3);
+  padding: var(--space-4);
   border-radius: var(--radius-control);
   background: var(--status-processing-bg);
   font-size: var(--text-sm);
@@ -72,8 +66,8 @@
 .panel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-5);
+  gap: var(--space-6);
+  padding: var(--space-6) var(--space-5);
 }
 
 .panelFlush {
@@ -83,58 +77,50 @@
   height: 100%;
 }
 
-/* --- Summary --------------------------------------------------------------
- * The run's headline figures are one strip divided by hairline gaps, not six
- * small cards. The dividers are the container's ground showing through, so a
- * strip that wraps never grows a stray rule at the start of a row.
- */
+/* --- Summary --------------------------------------------------------------- */
 
 .figures {
   display: grid;
-  /* Six, three or two: counts that divide the six figures evenly, so the
-     strip never ends on a lone stretched cell. */
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--hairline);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-panel);
-  overflow: hidden;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-4);
 }
 
 .figure {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
-  padding: var(--space-3) var(--space-4);
-  background: var(--surface-raised);
+  padding: var(--space-4);
+  border-radius: 12px;
+  background: var(--surface-sunken);
+}
+
+.blockTitle {
+  margin-bottom: var(--space-3);
 }
 
 .figureValue {
-  font-family: var(--font-mono);
+  font-family: var(--font-num);
   font-variant-numeric: tabular-nums;
-  font-size: var(--text-2xl);
-  line-height: var(--leading-2xl);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
   letter-spacing: -0.02em;
 }
 
 .figureValue[data-absent] {
   font-family: var(--font-text);
   font-size: var(--text-base);
-  line-height: var(--leading-2xl);
+  line-height: var(--leading-xl);
   font-weight: var(--weight-normal);
   color: var(--ink-muted);
 }
 
-/* The label reads first, so it sits above the figure and is tracked out. */
+/* The label reads first, so it sits above the figure. */
 .figureLabel {
   order: -1;
-  font-size: var(--text-2xs);
-  line-height: var(--leading-2xs);
-  font-weight: var(--weight-medium);
-  letter-spacing: var(--tracking-label);
-  text-transform: uppercase;
-  color: var(--ink-faint);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  color: var(--ink-muted);
   /* Two short lines beat one truncated one; these labels name the figure. */
   text-wrap: balance;
 }
@@ -152,7 +138,6 @@
 }
 
 .provenanceValue {
-  font-family: var(--font-mono);
   font-size: var(--text-sm);
   line-height: var(--leading-sm);
   overflow: hidden;
@@ -172,19 +157,24 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-5);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
   background: var(--surface-raised);
   border-bottom: 1px solid var(--hairline);
   flex: none;
 }
 
-.trackNote {
-  padding: var(--space-2) var(--space-5);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  color: var(--ink-muted);
-  flex: none;
+.trackFilters {
+  display: grid;
+  gap: var(--space-5);
+  width: min(360px, 80vw);
+  padding: var(--space-3) var(--space-2) var(--space-2);
+}
+
+.trackFilterRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
 }
 
 .trackTableWrap {
@@ -234,12 +224,22 @@
   border-radius: var(--radius-panel);
 }
 
+.detail[data-expanded] .player {
+  max-height: 72vh;
+}
+
+/* Beside a wide list the tabs need the room, so the toggle drops to its icon. */
+@container tab-bar (max-width: 540px) {
+  .expandLabel {
+    display: none;
+  }
+}
+
 .mediaPanel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-5);
-  background: var(--band);
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-5);
   min-height: 100%;
 }
 
@@ -268,17 +268,7 @@
   max-height: 46vh;
 }
 
-@media (max-width: 1240px) {
-  .figures {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 900px) {
-  .figures {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .mediaPanel {
     padding: var(--space-4);
   }
@@ -295,8 +285,7 @@
     padding: var(--space-4);
   }
 
-  .trackToolbar,
-  .trackNote {
+  .trackToolbar {
     padding-left: var(--space-4);
     padding-right: var(--space-4);
   }
@@ -319,8 +308,8 @@
 .previewButton,
 .previewEmpty {
   display: block;
-  width: 44px;
-  height: 44px;
+  width: 52px;
+  height: 52px;
   border-radius: var(--radius-control);
   background: var(--media-well);
   overflow: hidden;

@@ -52,3 +52,7 @@ runs/
 *.log
 *.sqlite
 *.db
+
+# deploy/aws/fill.py: one account's values and the files made from them
+deploy/aws/values.json
+deploy/aws/filled/

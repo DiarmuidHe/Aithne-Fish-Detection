@@ -33,6 +33,7 @@ import { AssignSpeciesButton } from '@/features/species/species-selector';
 import { ReviewToggle, useReviewApplier } from './review-controls';
 import { TrackInspector } from './track-inspector';
 import styles from './detail.module.css';
+import controls from '@/components/base/control.module.css';
 
 type TrackSortField =
   | 'first_frame'
@@ -54,21 +55,21 @@ const COLUMNS: {
   // tell an operator what they are looking at; forty pixels of the animal can.
   { key: 'preview', label: 'Fish', optional: true },
   { key: 'track', label: 'Track', sort: 'first_frame' },
-  { key: 'result', label: 'VIAME / Result' },
-  { key: 'review', label: 'Review decision', sort: 'review_state' },
-  { key: 'detections', label: 'Detections', sort: 'detection_count', numeric: true },
+  { key: 'result', label: 'Result' },
+  { key: 'review', label: 'Your decision', sort: 'review_state' },
+  { key: 'detections', label: 'Detections', sort: 'detection_count', numeric: true, optional: true },
   { key: 'first', label: 'First seen', numeric: true },
   { key: 'last', label: 'Last seen', numeric: true, optional: true },
-  { key: 'confidence', label: 'Max confidence', sort: 'max_confidence', numeric: true },
+  { key: 'confidence', label: 'Confidence', sort: 'max_confidence', numeric: true },
   { key: 'mean', label: 'Mean confidence', sort: 'mean_confidence', numeric: true, optional: true },
-  { key: 'species', label: 'Species', sort: 'species' },
+  { key: 'species', label: 'Detector species', sort: 'species', optional: true },
   // The classifier's answer sits beside the detector's, never in place of it.
-  { key: 'fishial', label: 'Fishial ID', optional: true },
+  { key: 'fishial', label: 'Species', optional: true },
 ];
 
 export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: number | null; jobId?: string }) {
   const [params, setParams] = useSearchParams();
-  const [hidden, setHidden] = React.useState<string[]>(['last', 'mean']);
+  const [hidden, setHidden] = React.useState<string[]>(['detections', 'last', 'mean', 'species']);
 
   const showExcluded = params.get('tall') === '1';
   const review = params.getAll('tr');
@@ -141,6 +142,15 @@ export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: numbe
     return map;
   }, [thumbnails.data]);
 
+  const activeFilters =
+    review.length +
+    species.length +
+    [
+      minDetections !== null,
+      timeFrom !== null || timeTo !== null,
+      confidence[0] > 0 || confidence[1] < 1,
+    ].filter(Boolean).length;
+
   const rows = tracks.data ?? [];
   const applier = useReviewApplier([
     ['track-summaries', videoId],
@@ -151,7 +161,7 @@ export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: numbe
   ]);
 
   const visibleColumns = COLUMNS.filter((column) => !hidden.includes(column.key));
-  const virtual = useVirtualRows({ rows });
+  const virtual = useVirtualRows({ rows, rowHeight: 64 });
 
   const speciesOptions = React.useMemo(() => {
     const found = new Set<string>();
@@ -178,39 +188,47 @@ export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: numbe
           onCheckedChange={(checked) =>
             setParam((next) => (checked ? next.set('tall', '1') : next.delete('tall')))
           }
-          label="Show low-confidence tracks and other excluded tracks"
-        />
-
-        <MultiSelect
-          label="Review"
-          options={REVIEW_VALUES.map((value) => ({ value, label: REVIEW_LABELS[value] }))}
-          value={review}
-          onChange={(value) =>
-            setParam((next) => {
-              next.delete('tr');
-              for (const entry of value) next.append('tr', entry);
-            })
-          }
-        />
-
-        <MultiSelect
-          label="Species"
-          options={speciesOptions}
-          value={species}
-          onChange={(value) =>
-            setParam((next) => {
-              next.delete('tsp');
-              for (const entry of value) next.append('tsp', entry);
-            })
-          }
-          emptyMessage="No species has been recorded on these tracks."
+          label="Show excluded tracks"
         />
 
         <PopoverPanel
-          title="Narrow the track table"
-          trigger={<Button size="small">Confidence, detections, time</Button>}
+          title="Show only tracks with"
+          trigger={
+            <Button size="small">
+              Filters
+              {activeFilters > 0 ? (
+                <span className={controls.triggerCount}>{activeFilters}</span>
+              ) : null}
+            </Button>
+          }
         >
-          <div style={{ display: 'grid', gap: 'var(--space-4)', minWidth: 260 }}>
+          <div className={styles.trackFilters}>
+            <div className={styles.trackFilterRow}>
+              <MultiSelect
+                label="Review"
+                options={REVIEW_VALUES.map((value) => ({ value, label: REVIEW_LABELS[value] }))}
+                value={review}
+                onChange={(value) =>
+                  setParam((next) => {
+                    next.delete('tr');
+                    for (const entry of value) next.append('tr', entry);
+                  })
+                }
+              />
+
+              <MultiSelect
+                label="Species"
+                options={speciesOptions}
+                value={species}
+                onChange={(value) =>
+                  setParam((next) => {
+                    next.delete('tsp');
+                    for (const entry of value) next.append('tsp', entry);
+                  })
+                }
+                emptyMessage="No species has been recorded on these tracks."
+              />
+            </div>
             <RangeSlider
               label="Max confidence"
               value={confidence}
@@ -232,7 +250,7 @@ export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: numbe
                 )
               }
             />
-            <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end' }}>
+            <div className={styles.trackFilterRow}>
               <NumberInput
                 label="From (seconds)"
                 min={0}
@@ -254,9 +272,8 @@ export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: numbe
                 }
               />
             </div>
-            <p className="note" style={{ maxWidth: '32ch' }}>
-              A track matches when the span between its first and last observation overlaps the
-              window. Tracks without timestamps are excluded once a window is set.
+            <p className="note">
+              A track matches when any part of it falls inside the time window.
             </p>
           </div>
         </PopoverPanel>
@@ -286,11 +303,6 @@ export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: numbe
         </span>
       </div>
 
-      <p className={styles.trackNote}>
-        Accept or reject to override VIAME. Needs-review excludes a track; reviewed keeps the
-        threshold decision. Inspect a track to view source footage and recorded observations.
-      </p>
-
       {tracks.isError ? (
         <div className={styles.panel}>
           <PanelError
@@ -310,7 +322,7 @@ export function TracksTab({ videoId, fps, jobId }: { videoId: string; fps: numbe
           body={
             showExcluded || review.length > 0
               ? 'Clear the track filters to see every track this run produced.'
-              : 'This run accepted no tracks. Turn on "Show low-confidence tracks" to see what VIAME found and excluded.'
+              : 'This run accepted no tracks. Turn on "Show excluded tracks" to see what VIAME found and excluded.'
           }
           action={
             <Button
