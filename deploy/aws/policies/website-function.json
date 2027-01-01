@@ -1,0 +1,72 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TellMissingFilesFromForbiddenOnes",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET_NAME"
+    },
+    {
+      "Sid": "CheckUploads",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::BUCKET_NAME/incoming/*"
+    },
+    {
+      "Sid": "KeepAndServeVideos",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": "arn:aws:s3:::BUCKET_NAME/videos/*"
+    },
+    {
+      "Sid": "DeleteJobFilesWithTheirVideo",
+      "Effect": "Allow",
+      "Action": "s3:DeleteObject",
+      "Resource": "arn:aws:s3:::BUCKET_NAME/jobs/*"
+    },
+    {
+      "Sid": "MakeAndServeWhatIsCutFromVideos",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::BUCKET_NAME/clips/*",
+        "arn:aws:s3:::BUCKET_NAME/thumbnails/*",
+        "arn:aws:s3:::BUCKET_NAME/annotated/*"
+      ]
+    },
+    {
+      "Sid": "QueueJobs",
+      "Effect": "Allow",
+      "Action": "sqs:SendMessage",
+      "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:aithne-jobs"
+    },
+    {
+      "Sid": "ReadSecrets",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameters",
+      "Resource": [
+        "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/aithne/database-url",
+        "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/aithne/jwt-secret"
+      ]
+    },
+    {
+      "Sid": "StartAnnotatedVideos",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:REGION:ACCOUNT_ID:function:aithne-tasks"
+    }
+  ]
+}

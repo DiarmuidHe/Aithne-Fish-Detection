@@ -105,7 +105,9 @@ def test_recording_link_columns_match_the_video_model(tmp_path, monkeypatch):
         from app.db.models import Video
         columns = {c["name"]: c for c in inspect(engine).get_columns("videos")}
         assert set(columns) == set(Video.__table__.columns.keys())
-        assert set(columns) - before == {"is_live_recording", "source_session_id", "owner_id"}
+        assert set(columns) - before == {"is_live_recording", "source_session_id", "owner_id",
+                                         "annotation_run_id", "annotation_state",
+                                         "annotation_seen_at", "annotation_error"}
         # Existing rows predate live recording and must read as ordinary uploads.
         assert columns["is_live_recording"]["nullable"] is False
         assert columns["is_live_recording"]["default"] is not None

@@ -51,7 +51,7 @@ LICENCES = ["DIGI4ECO Underwater Fish Tracking Dataset: CC BY 4.0, González-Vil
             "SmartBay footage: CC BY 4.0, Marine Institute",
             "RF-DETR 1.11.2 and its COCO weights: Apache-2.0",
             "The students: Meta SAM License (trained on SAM 3's labels)",
-            "BoT-SORT (Ultralytics): AGPL-3.0"]
+            "Tracking on 2026-11-15: BoT-SORT (Ultralytics), AGPL-3.0; since 2026-12-31: the project's own tracker"]
 
 
 # ---------------------------------------------------------------- helpers --

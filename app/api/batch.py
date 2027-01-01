@@ -4,13 +4,14 @@ import logging
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.videos import create_annotated_video, requested_detection_model
 from app.config import Settings, get_settings
 from app.api.deps import get_user_db
+from app.schemas.video import VideoAnnotationStarted
 from app.services.job_queue import JobDispatchError
 from app.services.video_deletion import delete_video
 from app.services.video_service import ProcessingModelConflict, enqueue_video_processing
@@ -40,8 +41,10 @@ def batch_action(action: Literal["process", "annotate", "delete"], payload: Batc
                 delete_video(db, video_id, settings)
                 result = {"video_id": video_id, "status": "deleted"}
             else:
-                annotation = create_annotated_video(video_id, True, db, settings)
-                result = {"video_id": video_id, "status": "completed", "url": annotation.url}
+                annotation = create_annotated_video(video_id, Response(), True, db, settings)
+                result = ({"video_id": video_id, "status": "started"}
+                          if isinstance(annotation, VideoAnnotationStarted) else
+                          {"video_id": video_id, "status": "completed", "url": annotation.url})
             results.append({**result, "ok": True})
         except (LookupError, HTTPException, ProcessingModelConflict, JobDispatchError) as exc:
             db.rollback()

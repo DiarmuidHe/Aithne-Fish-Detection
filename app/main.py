@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from app.api.deps import require_user
 from app.config import Settings, get_settings
 from app.db.database import SessionLocal, init_db
 from app.security import SecurityMiddleware
+from app.services.annotation_parts import close_abandoned_annotations
 from app.services.auth import check_deployment
 from app.services.job_queue import close_abandoned_jobs
 from app.services.storage import ObjectMissing, StorageError
@@ -66,7 +68,7 @@ async def lifespan(app: FastAPI):
     if settings.auto_create_tables:
         init_db()
     sweeper = (asyncio.create_task(_close_abandoned_jobs(settings))
-               if settings.job_queue_backend == "sqs" else None)
+               if settings.job_queue_backend == "sqs" and not settings.on_lambda else None)
     yield
     if sweeper:
         sweeper.cancel()
@@ -77,10 +79,35 @@ async def _close_abandoned_jobs(settings: Settings) -> None:
 
     while True:
         try:
-            await asyncio.to_thread(close_abandoned_jobs, SessionLocal, settings)
+            await asyncio.to_thread(_close_abandoned, settings)
         except Exception:  # noqa: BLE001 - the database may be restarting
             logger.exception("abandoned jobs could not be checked")
         await asyncio.sleep(ABANDONED_JOB_CHECK_SECONDS)
+
+
+def _close_abandoned(settings: Settings) -> None:
+    close_abandoned_jobs(SessionLocal, settings)
+    close_abandoned_annotations(SessionLocal, settings)
+
+
+_last_check = float("-inf")
+
+
+def check_abandoned_jobs(settings: Settings = Depends(get_settings)) -> None:
+    """The same check when the website itself runs on Lambda, where no loop can.
+
+    Only somebody looking at the site can notice an abandoned job, so it is enough to
+    look before answering them, at most once a minute.
+    """
+
+    global _last_check
+    if not settings.on_lambda or time.monotonic() - _last_check < ABANDONED_JOB_CHECK_SECONDS:
+        return
+    _last_check = time.monotonic()
+    try:
+        _close_abandoned(settings)
+    except Exception:  # noqa: BLE001 - the request itself may still succeed
+        logger.exception("abandoned jobs could not be checked")
 
 
 APP_ROOT = Path(__file__).resolve().parent
@@ -130,7 +157,7 @@ app.include_router(auth.router)
 # Required here as well as by each endpoint's own session, so an endpoint that needs
 # no database is closed too.
 for feature in (videos, jobs, tracks, system, batch, exports, analytics, live, species, cvat):
-    app.include_router(feature.router, dependencies=[Depends(require_user)])
+    app.include_router(feature.router, dependencies=[Depends(require_user), Depends(check_abandoned_jobs)])
 
 
 @app.get("/health")

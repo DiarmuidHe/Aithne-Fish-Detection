@@ -229,8 +229,7 @@ def enqueue_video_processing(
     video.model_version = configuration["model_version"]
     video.confidence_threshold = settings.min_fish_confidence
     # A previous render no longer represents the newly requested processing run.
-    video.annotated_video_path = None
-    video.annotated_at = None
+    video.discard_annotation()
     db.add(job)
     try:
         db.commit()

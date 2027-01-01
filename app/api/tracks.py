@@ -77,8 +77,7 @@ def review_tracks(
         track.review_state = payload.review_state
         track.reviewed_at = None if payload.review_state == "unreviewed" else utc_now()
         video = videos[track.video_id]
-        video.annotated_at = None
-        video.annotated_video_path = None
+        video.discard_annotation()
         changed = True
     if changed:
         db.commit()
@@ -103,8 +102,7 @@ def review_track(track_id: uuid.UUID, payload: TrackReviewUpdate,
     if track.review_state != payload.review_state:
         track.review_state = payload.review_state
         track.reviewed_at = None if payload.review_state == "unreviewed" else utc_now()
-        video.annotated_at = None
-        video.annotated_video_path = None
+        video.discard_annotation()
         db.commit()
     return track
 

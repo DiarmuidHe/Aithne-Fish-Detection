@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
   annotateVideo,
+  isAnnotating,
   fetchSourceSession,
   fetchVideo,
   generateFishClips,
@@ -80,7 +81,8 @@ export function VideoDetail({
   const active =
     video.data !== undefined &&
     ['queued', 'processing'].includes(video.data.processing_status);
-  const interval = useConditionalPoll(active);
+  const annotating = video.data !== undefined && isAnnotating(video.data);
+  const interval = useConditionalPoll(active || annotating);
 
   React.useEffect(() => {
     if (interval === false || !videoId) return;
@@ -102,7 +104,7 @@ export function VideoDetail({
 
   const annotate = useMutation({
     mutationFn: () => annotateVideo(videoId as string),
-    onSuccess: () => {
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['video', videoId] });
       void queryClient.invalidateQueries({ queryKey: ['videos'] });
       setParams((current) => {
@@ -110,7 +112,10 @@ export function VideoDetail({
         next.set('tab', 'annotated');
         return next;
       });
-      toast.add({ title: 'Annotated video is ready', type: 'success' });
+      toast.add({
+        title: 'url' in result ? 'Annotated video is ready' : 'Drawing the annotated video',
+        type: 'success',
+      });
     },
     onError: (error) => toast.add({ title: 'Annotation failed', description: text(error), type: 'error' }),
   });
@@ -247,10 +252,10 @@ export function VideoDetail({
             <>
               <Button
                 size="small"
-                disabled={annotate.isPending}
+                disabled={annotate.isPending || annotating}
                 onClick={() => (data.annotated_at ? setConfirmAnnotate(true) : annotate.mutate())}
               >
-                {annotate.isPending
+                {annotate.isPending || annotating
                   ? 'Generating…'
                   : data.annotated_at
                     ? 'Regenerate annotated video'

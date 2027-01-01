@@ -104,6 +104,7 @@ def main() -> None:
         tracker = BoxTracker(TrackerSettings(
             kind="bytetrack", track_high_thresh=args.high, track_low_thresh=args.low,
             new_track_thresh=args.new, track_buffer=args.buffer,
+            match_thresh=.9,  # Splits fewer fish than .8: docs/tracker-replacement-results.md
         ))
         source_step = source_fps / min(source_fps, args.fps)
         source_frame = sampled_frames = 0

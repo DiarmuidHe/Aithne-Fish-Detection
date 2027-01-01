@@ -1,0 +1,42 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "TellMissingFilesFromForbiddenOnes",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::BUCKET_NAME"
+    },
+    {
+      "Sid": "ReadVideos",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": "arn:aws:s3:::BUCKET_NAME/videos/*"
+    },
+    {
+      "Sid": "MakeAnnotatedVideosAndClips",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::BUCKET_NAME/annotated/*",
+        "arn:aws:s3:::BUCKET_NAME/clips/*"
+      ]
+    },
+    {
+      "Sid": "ReadDatabaseAddress",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameters",
+      "Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/aithne/database-url"
+    },
+    {
+      "Sid": "ReadPasswordForNewAccount",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:aws:ssm:REGION:ACCOUNT_ID:parameter/aithne/new-password"
+    }
+  ]
+}

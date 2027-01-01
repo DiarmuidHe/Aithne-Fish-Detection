@@ -145,6 +145,14 @@ class Video(Base):
     confidence_threshold: Mapped[float] = mapped_column(Float, nullable=False)
     annotated_video_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     annotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # An annotated video being drawn in parts by app.services.annotation_parts. The run id
+    # tells parts of the current run from those of one that was cancelled.
+    annotation_run_id: Mapped[uuid.UUID | None] = mapped_column(GUID(), nullable=True)
+    annotation_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    annotation_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    annotation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     # A completed live session is registered here as an ordinary video so the
     # existing annotation, review and export paths work on camera footage unchanged.
     is_live_recording: Mapped[bool] = mapped_column(
@@ -163,6 +171,15 @@ class Video(Base):
     tracks: Mapped[list["FishTrack"]] = relationship(
         back_populates="video", cascade="all, delete-orphan"
     )
+
+    def discard_annotation(self) -> None:
+        """Forget the annotated video, and any being drawn: the results have changed."""
+
+        self.annotated_video_path = None
+        self.annotated_at = None
+        self.annotation_run_id = None
+        self.annotation_state = None
+        self.annotation_error = None
 
     @property
     def latest_job(self) -> "ProcessingJob | None":

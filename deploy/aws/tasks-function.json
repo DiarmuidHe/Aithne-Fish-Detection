@@ -1,0 +1,35 @@
+{
+  "FunctionName": "aithne-tasks",
+  "Description": "Annotated videos, fish clips, database updates and account administration",
+  "PackageType": "Image",
+  "Code": { "ImageUri": "ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/aithne-website:WEBSITE_IMAGE_TAG" },
+  "Role": "arn:aws:iam::ACCOUNT_ID:role/aithne-tasks",
+  "Architectures": ["x86_64"],
+  "MemorySize": 3008,
+  "Timeout": 1800,
+  "EphemeralStorage": { "Size": 10240 },
+  "VpcConfig": {
+    "SubnetIds": ["PRIVATE_SUBNET_ID_1", "PRIVATE_SUBNET_ID_2"],
+    "SecurityGroupIds": ["WEB_SECURITY_GROUP_ID"],
+    "Ipv6AllowedForDualStack": true
+  },
+  "Environment": {
+    "Variables": {
+      "LAMBDA_ROLE": "tasks",
+      "AWS_LWA_PORT": "8000",
+      "AWS_LWA_PASS_THROUGH_PATH": "/events",
+      "AWS_LWA_ASYNC_INIT": "true",
+      "AWS_ENDPOINT_URL_SSM": "https://ssm.REGION.api.aws",
+      "DATABASE_URL_PARAMETER": "/aithne/database-url",
+      "DB_POOL_SIZE": "1",
+      "DB_MAX_OVERFLOW": "1",
+      "STORAGE_BACKEND": "s3",
+      "S3_BUCKET": "BUCKET_NAME",
+      "ANNOTATION_PRESET": "superfast",
+      "ANNOTATION_CRF": "23",
+      "UPLOAD_ROOT": "/tmp/data/uploads",
+      "JOB_ROOT": "/tmp/data/jobs",
+      "OUTPUT_ROOT": "/tmp/data/outputs"
+    }
+  }
+}

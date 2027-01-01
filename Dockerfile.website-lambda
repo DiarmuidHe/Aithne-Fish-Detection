@@ -1,0 +1,21 @@
+# The website for AWS Lambda: the ordinary web image plus AWS's Lambda Web Adapter, which
+# turns Lambda events into HTTP requests. Two functions use it: see app/lambda_start.py.
+#
+#   docker build -f Dockerfile.api -t aithne-api .
+#   docker build --provenance=false -f Dockerfile.website-lambda -t aithne-website .
+
+ARG WEB_IMAGE=aithne-api
+FROM ${WEB_IMAGE}
+
+# Apache-2.0: https://github.com/aws/aws-lambda-web-adapter
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 /lambda-adapter /opt/extensions/lambda-adapter
+
+# The function cannot reach the photo service, so the photos already collected go with it.
+COPY data/species-reference /app/species-reference
+
+# Lambda's disk is read-only, so Python could never save these, and every start would be slower.
+USER root
+RUN python -m compileall -q /app/app && chmod -R a+rX /app
+USER aithne
+
+CMD ["python", "-m", "app.lambda_start"]

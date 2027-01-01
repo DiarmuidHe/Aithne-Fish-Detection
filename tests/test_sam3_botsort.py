@@ -162,16 +162,14 @@ def test_sha256_check_refuses_an_unverified_checkpoint_before_loading(tmp_path, 
 # ------------------------------------------------------------------ tracker --
 
 def _tracker(**values):
-    pytest.importorskip("ultralytics")
     from app.services.box_tracking import BoxTracker, TrackerSettings
     return BoxTracker(TrackerSettings(**values))
 
 
 @pytest.mark.parametrize("kind", ["botsort", "bytetrack"])
-def test_tracker_keeps_an_id_through_a_one_frame_gap(kind, monkeypatch):
+def test_tracker_keeps_an_id_through_a_one_frame_gap(kind):
     import numpy as np
 
-    monkeypatch.setenv("YOLO_OFFLINE", "true")
     tracker, rows = _tracker(kind=kind), []
     for frame in range(8):
         if frame == 4:  # The fish is missed on one frame.
@@ -185,10 +183,9 @@ def test_tracker_keeps_an_id_through_a_one_frame_gap(kind, monkeypatch):
     assert fish[0]["box"] == [100.0, 100.0, 160.0, 140.0]  # The detector's box, not a smoothed one
 
 
-def test_tracker_reports_a_late_tracks_first_box_once_confirmed(monkeypatch):
+def test_tracker_reports_a_late_tracks_first_box_once_confirmed():
     import numpy as np
 
-    monkeypatch.setenv("YOLO_OFFLINE", "true")
     tracker, rows = _tracker(), []
     for frame in range(6):
         boxes = [[100, 100, 160, 140]] + ([[600 + 4 * frame, 300, 660 + 4 * frame, 340]] if frame >= 2 else [])
@@ -269,10 +266,8 @@ def test_agreement_counts_only_frames_both_models_analysed():
     assert summary["right_unaligned"] == 1  # Frame 1: VIAME never looked, so not a disagreement
 
 
-def test_detector_only_frames_get_identities_from_the_tracker(monkeypatch):
+def test_detector_only_frames_get_identities_from_the_tracker():
     """SAM 3's detector gives boxes without ids; BoT-SORT supplies them before labelling."""
-    pytest.importorskip("ultralytics")
-    monkeypatch.setenv("YOLO_OFFLINE", "true")
     from app.services.box_tracking import TrackerSettings
     from scripts.sam3_botsort import track_rows
 

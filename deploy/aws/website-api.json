@@ -1,0 +1,34 @@
+{
+  "openapi": "3.0.1",
+  "info": { "title": "aithne-website", "version": "1" },
+  "x-amazon-apigateway-endpoint-configuration": { "disableExecuteApiEndpoint": true },
+  "paths": {
+    "/": {
+      "x-amazon-apigateway-any-method": {
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+          "type": "aws_proxy",
+          "httpMethod": "POST",
+          "uri": "arn:aws:apigateway:REGION:lambda:path/2021-11-15/functions/arn:aws:lambda:REGION:ACCOUNT_ID:function:aithne-website/response-streaming-invocations",
+          "responseTransferMode": "STREAM",
+          "timeoutInMillis": 900000
+        }
+      }
+    },
+    "/{proxy+}": {
+      "x-amazon-apigateway-any-method": {
+        "parameters": [
+          { "name": "proxy", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {},
+        "x-amazon-apigateway-integration": {
+          "type": "aws_proxy",
+          "httpMethod": "POST",
+          "uri": "arn:aws:apigateway:REGION:lambda:path/2021-11-15/functions/arn:aws:lambda:REGION:ACCOUNT_ID:function:aithne-website/response-streaming-invocations",
+          "responseTransferMode": "STREAM",
+          "timeoutInMillis": 900000
+        }
+      }
+    }
+  }
+}

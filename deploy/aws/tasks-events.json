@@ -1,0 +1,5 @@
+{
+  "FunctionName": "aithne-tasks",
+  "MaximumRetryAttempts": 1,
+  "MaximumEventAgeInSeconds": 10800
+}

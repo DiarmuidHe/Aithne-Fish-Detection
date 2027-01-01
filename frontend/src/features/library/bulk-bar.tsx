@@ -45,7 +45,7 @@ export function BulkBar({
   async function run(action: BulkAction, modelId?: string) {
     const ids = selection.ids;
     setBusy({ action, done: 0, total: ids.length });
-    const results: { ok: boolean; error?: string; video_id?: string }[] = [];
+    const results: { ok: boolean; error?: string; video_id?: string; status?: string }[] = [];
     // One request per chunk keeps the progress bar honest without 200 round trips.
     const CHUNK = 20;
     for (let index = 0; index < ids.length; index += CHUNK) {
@@ -67,13 +67,14 @@ export function BulkBar({
 
     const failed = results.filter((result) => !result.ok);
     const succeeded = results.length - failed.length;
+    const started = results.some((result) => result.status === 'started');
     toast.add({
       title:
         action === 'process'
           ? `${plural(succeeded, 'video')} queued`
           : action === 'delete'
             ? `${plural(succeeded, 'video')} deleted`
-            : `${plural(succeeded, 'annotation')} generated`,
+            : `${plural(succeeded, 'annotation')} ${started ? 'started' : 'generated'}`,
       description:
         failed.length > 0
           ? `${plural(failed.length, 'video')} failed: ${failed[0].error ?? 'see server logs'}`

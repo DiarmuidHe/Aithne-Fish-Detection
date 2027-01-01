@@ -16,11 +16,12 @@ WORKDIR /var/task
 
 # torch, torchvision, numpy, opencv and transformers stay exactly as AWS built them:
 # the constraints file makes pip fail rather than replace one.
+# The last line stops the build if AGPL-licensed Ultralytics ever comes back in.
 COPY deploy/aws/lambda-requirements.txt /tmp/requirements.txt
 RUN pip freeze | grep -iE '^(torch|torchvision|numpy|opencv-python-headless|transformers)==' > /tmp/keep.txt \
     && pip install --no-cache-dir --constraint /tmp/keep.txt -r /tmp/requirements.txt \
-    && pip install --no-cache-dir --no-deps ultralytics==8.4.175 \
-    && rm /tmp/requirements.txt /tmp/keep.txt
+    && rm /tmp/requirements.txt /tmp/keep.txt \
+    && ! python -c 'import ultralytics' 2>/dev/null
 
 COPY --from=weights checkpoint_best_total.pth /opt/models/smartbay-round-3.pth
 RUN echo "963efccf08303d8e228ebc78437f6fcb8340f22da0914d68b105acc5c7203d4a  /opt/models/smartbay-round-3.pth" | sha256sum -c - \
@@ -42,6 +43,6 @@ ENV PYTHONPATH=/var/task:/var/runtime \
     WORKER_HEARTBEAT_SECONDS=20 \
     OMP_NUM_THREADS=2 \
     HOME=/tmp MPLCONFIGDIR=/tmp/matplotlib XDG_CACHE_HOME=/tmp/cache \
-    HF_HUB_OFFLINE=1 YOLO_OFFLINE=true YOLO_AUTOINSTALL=false
+    HF_HUB_OFFLINE=1
 
 CMD ["app.workers.lambda_handler.handler"]

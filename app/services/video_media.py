@@ -93,7 +93,8 @@ def ensure_under_root(path: Path, root: Path) -> None:
         raise MediaPathError(f"{path} is outside {root}") from exc
 
 
-def make_browser_compatible(path: Path, timeout_seconds: int) -> None:
+def make_browser_compatible(path: Path, timeout_seconds: int, preset: str = "fast",
+                            crf: int = 20) -> None:
     """Prefer H.264/yuv420p so desktop and tablet browsers can play the result.
 
     OpenCV's broadly available ``mp4v`` writer is retained as a fallback when
@@ -115,9 +116,9 @@ def make_browser_compatible(path: Path, timeout_seconds: int) -> None:
                 "-c:v",
                 "libx264",
                 "-preset",
-                "fast",
+                preset,
                 "-crf",
-                "20",
+                str(crf),
                 "-pix_fmt",
                 "yuv420p",
                 "-movflags",

@@ -9,9 +9,9 @@
   },
   "InstanceRequirements": {
     "Architectures": ["x86_64"],
-    "AllowedInstanceTypes": ["g4dn.xlarge", "g4dn.2xlarge", "g5.xlarge", "g5.2xlarge", "g6.xlarge", "g6.2xlarge"]
+    "AllowedInstanceTypes": ["g4dn.xlarge", "g4dn.2xlarge", "g5.xlarge", "g5.2xlarge"]
   },
   "CapacityProviderScalingConfig": {
-    "MaxVCpuCount": 8
+    "MaxVCpuCount": 12
   }
 }

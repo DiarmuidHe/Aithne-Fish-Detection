@@ -149,6 +149,121 @@ docker compose exec api python -m app.manage create-user ann
 The API creates the database tables when it starts, and says in `docker compose logs api` if a setting
 is missing or unsafe.
 
+## The website on Lambda instead of the server
+
+Built and tested on a PC, **not yet running on AWS**. It replaces the EC2 server, which costs the same
+whether or not anybody visits. The database, bucket, queue and GPU function stay as they are.
+
+| Part | Name used here | What it does |
+| --- | --- | --- |
+| API Gateway (REST, regional) | `aithne-website` | The public address. Passes every request to the function below |
+| Website function | `aithne-website` | The pages, API and login |
+| Background function | `aithne-tasks` | Annotated videos, fish clips, database updates and accounts. It has no web address |
+
+Both functions use one image, which is the ordinary web image plus AWS's Lambda Web Adapter.
+`app/lambda_start.py` reads the secrets and starts the right one.
+
+### Annotated videos and clips
+
+One function may run for 30 minutes at most. An annotated video is therefore drawn in parts of about
+2.5 minutes, several at once. Whichever part finishes last joins them, without compressing again. The
+page shows that it is being drawn, and the visitor may leave. A review, a new run or deleting the
+video cancels it. Fish clips are cut in one background run; a second attempt keeps the clips that the
+first one finished.
+
+On a PC limited to the same four processors, the slowest part of a 10-minute 1080p video took just
+under 3 minutes. Lambda's processors may be slower: time a full-length video before relying on it.
+
+Videos are compressed faster than on the server (`ANNOTATION_PRESET`, `ANNOTATION_CRF`), so
+the files are larger.
+
+### Files
+
+| File | Use |
+| --- | --- |
+| `website-function.json`, `tasks-function.json` | The two functions and all their settings |
+| `tasks-events.json` | How long background work may wait (three hours) and one retry |
+| `website-api.json` | The API Gateway definition |
+| `bucket-cors-trial.json` | Lets a second, temporary address use the bucket during the move |
+| `policies/website-function.json`, `policies/tasks-function.json` | IAM roles `aithne-website`, `aithne-tasks` |
+| `test_website_lambda.py` | Runs all of it on your own computer without AWS |
+
+Both roles use `policies/trust-lambda.json`, and also need AWS's own
+`AWSLambdaVPCAccessExecutionRole` policy, for the private network and logs.
+
+`values.json` needs five more values: `TRIAL_DOMAIN` (the temporary address), `PRIVATE_SUBNET_ID_1`,
+`PRIVATE_SUBNET_ID_2`, `WEB_SECURITY_GROUP_ID` (the group `aithne-web`) and `WEBSITE_IMAGE_TAG`. Add
+them by hand: `fill.py` creates the file only once.
+
+### Network
+
+A function inside a VPC has no public address, so it cannot use the server's subnets as they are. It
+needs, in the same VPC:
+
+- two new subnets with both IPv4 and IPv6;
+- an egress-only internet gateway, with a route to it for `::/0`. SQS, Parameter Store and Lambda are
+  reached this way, which is why the function files name their `api.aws` addresses;
+- an S3 gateway endpoint on those subnets' route table, because S3 is reached over IPv4.
+
+None of these has an hourly charge. A NAT gateway does, and is not needed.
+
+### Secrets
+
+`JWT_SECRET` moves to Parameter Store as the SecureString `/aithne/jwt-secret`. `DATABASE_URL` is already
+there. Use the server's present `JWT_SECRET`, so that nobody is signed out by the move.
+
+### Build and test
+
+```powershell
+docker build -f Dockerfile.api -t aithne-api .
+docker build --provenance=false -f Dockerfile.website-lambda -t aithne-website .
+.venv\Scripts\python.exe deploy/aws/test_website_lambda.py path\to\short-video.mp4
+```
+
+The image contains the species photos in `data/species-reference`, because the function cannot reach the
+photo service. Species without a photo there show their name only.
+
+### Order of the move
+
+1. Check the account's Lambda limits. A new account may be held to 3,008 MB for each function, which is what
+   the files ask for; 5,307 MB for the website and 7,076 MB for `aithne-tasks` make long videos about twice
+   as fast, if the account allows them. Capping a function is possible
+   only while 100 units of concurrency stay free for the rest. New accounts can have less of both;
+   asking AWS for more is free.
+2. Push the image, and make the network, secrets, roles and both functions.
+3. Update the database: run `aithne-tasks` with `{"task": "migrate"}`. The new columns may be empty, so the
+   GPU function's present version keeps working. Do this **before** any function or server uses the new
+   code. The server's old version stops at its next start, because `alembic upgrade head` does not know the
+   new revision. To go back to it, start it with only its `uvicorn` command, or give it the new code.
+4. Cap both functions with `put-function-concurrency`, 10 each. This also limits the cost of a flood of
+   visits, and the number of database connections.
+5. Import `website-api.json` with endpoint type `REGIONAL`, let it call the function, set a request limit on
+   its stage, and give it the temporary address with a certificate from ACM in the same region.
+6. Apply `bucket-cors-trial.json` and test everything at the temporary address, with a full-length video.
+7. Point the real address at API Gateway. The server stays on, so pointing the address back undoes it.
+8. Only when it has worked for some days: remove `TRIAL_DOMAIN`, apply `bucket-cors.json`, and stop the
+   server.
+
+### Accounts
+
+Put the new password in Parameter Store as the SecureString `/aithne/new-password`, run the background
+function, and delete the parameter afterwards:
+
+```json
+{"task": "manage", "arguments": ["create-user", "ann"], "password_parameter": "/aithne/new-password"}
+```
+
+The other commands of `python -m app.manage` work the same way, without `password_parameter`.
+
+### Differences from the server
+
+- The first visit after a quiet spell waits for the function to start.
+- `http://` addresses are not redirected to `https://`: API Gateway answers only on HTTPS.
+- Fishial cannot be used. Its work goes on after the response, when Lambda has stopped the program, so the
+  site refuses to start with it on.
+- If a background function disappears without a word, its video stays "being drawn" for up to four hours.
+- Videos kept on the server's own disk from before S3 cannot be read. Check that there are none.
+
 ## How the limits fit together
 
 | Limit | Value | Why |
@@ -176,7 +291,7 @@ stopped RDS database starts again by itself after seven days.
 
 ## Known limits
 
-- Annotated videos are made on the web server's processor while the browser waits. On a small server a
+- On the EC2 server, annotated videos are made on its own processor while the browser waits. On a small server a
   long video can take longer than the browser does. The finished video is kept, so it appears after
   the page is reloaded.
 - A link stops working after 15 minutes. Someone who pauses a video for longer has to reload the page.

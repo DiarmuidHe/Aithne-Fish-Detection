@@ -23,7 +23,7 @@ Stages (``--video-id`` or ``--video``, as elsewhere):
 With one training video this is a pipeline smoke test: agreement with SAM 3 (the teacher),
 never precision or recall, and nothing here decides whether VIAME stays. The student is
 derived from SAM 3's labels, so Meta's SAM License ships with it; RF-DETR (code and Nano
-COCO weights) is Apache-2.0; BoT-SORT is Ultralytics (AGPL-3.0).
+COCO weights) is Apache-2.0; the tracker is the project's own (``app/services/box_tracking.py``).
 
 Rounds (Parts 6 and 7 of the SmartBay rolling-training pipeline) train one student
 over a labelling round's windows, split by day role, on the instance:

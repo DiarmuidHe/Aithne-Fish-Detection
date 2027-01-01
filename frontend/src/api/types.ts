@@ -69,6 +69,9 @@ export interface Video {
   pipeline_name: string;
   confidence_threshold: number;
   annotated_at: string | null;
+  /** Set while an annotated copy is drawn in the background, or after that failed. */
+  annotation_state: 'working' | 'joining' | 'failed' | null;
+  annotation_error: string | null;
   /** A completed live session, recorded and registered as an ordinary video. */
   is_live_recording: boolean;
   source_session_id: string | null;
@@ -342,6 +345,12 @@ export interface VideoAnnotation {
   height: number;
   frame_count: number;
   url: string;
+}
+
+/** The server is drawing it in the background; the video itself says when it is done. */
+export interface VideoAnnotationStarted {
+  video_id: string;
+  annotation_state: string;
 }
 
 export interface SystemStatus {

@@ -1,0 +1,50 @@
+{
+  "FunctionName": "aithne-website",
+  "Description": "The website, API and login",
+  "PackageType": "Image",
+  "Code": { "ImageUri": "ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/aithne-website:WEBSITE_IMAGE_TAG" },
+  "Role": "arn:aws:iam::ACCOUNT_ID:role/aithne-website",
+  "Architectures": ["x86_64"],
+  "MemorySize": 3008,
+  "Timeout": 900,
+  "EphemeralStorage": { "Size": 5120 },
+  "VpcConfig": {
+    "SubnetIds": ["PRIVATE_SUBNET_ID_1", "PRIVATE_SUBNET_ID_2"],
+    "SecurityGroupIds": ["WEB_SECURITY_GROUP_ID"],
+    "Ipv6AllowedForDualStack": true
+  },
+  "Environment": {
+    "Variables": {
+      "AWS_LWA_INVOKE_MODE": "response_stream",
+      "AWS_LWA_PORT": "8000",
+      "AWS_LWA_READINESS_CHECK_PATH": "/health",
+      "AWS_LWA_ASYNC_INIT": "true",
+      "AWS_ENDPOINT_URL_SQS": "https://sqs.REGION.api.aws",
+      "AWS_ENDPOINT_URL_SSM": "https://ssm.REGION.api.aws",
+      "AWS_ENDPOINT_URL_LAMBDA": "https://lambda.REGION.api.aws",
+      "DATABASE_URL_PARAMETER": "/aithne/database-url",
+      "JWT_SECRET_PARAMETER": "/aithne/jwt-secret",
+      "ENVIRONMENT": "production",
+      "ALLOWED_HOSTS": "SITE_DOMAIN,TRIAL_DOMAIN",
+      "DB_POOL_SIZE": "2",
+      "DB_MAX_OVERFLOW": "1",
+      "STORAGE_BACKEND": "s3",
+      "S3_BUCKET": "BUCKET_NAME",
+      "JOB_QUEUE_BACKEND": "sqs",
+      "SQS_QUEUE_URL": "https://sqs.REGION.amazonaws.com/ACCOUNT_ID/aithne-jobs",
+      "ANNOTATION_FUNCTION": "aithne-tasks",
+      "MAX_UPLOAD_BYTES": "2147483648",
+      "MAX_UPLOAD_DURATION_SECONDS": "600",
+      "MIN_FISH_CONFIDENCE": "0.60",
+      "DEPLOYMENT_MODE": "gpu",
+      "VIAME_MOCK": "false",
+      "LIVE_MONITOR_ENABLED": "false",
+      "FISHIAL_ENABLED": "false",
+      "SPECIES_REFERENCE_ENABLED": "false",
+      "SPECIES_REFERENCE_ROOT": "/app/species-reference",
+      "UPLOAD_ROOT": "/tmp/data/uploads",
+      "JOB_ROOT": "/tmp/data/jobs",
+      "OUTPUT_ROOT": "/tmp/data/outputs"
+    }
+  }
+}

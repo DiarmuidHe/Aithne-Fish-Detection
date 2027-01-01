@@ -574,6 +574,10 @@ def _aws_file(name: str) -> dict:
     ("function.json", "lambda", "CreateFunction", None),
     ("function-scaling.json", "lambda", "PutFunctionScalingConfig", None),
     ("queue-trigger.json", "lambda", "CreateEventSourceMapping", None),
+    ("bucket-cors-trial.json", "s3", "PutBucketCors", "CORSConfiguration"),
+    ("website-function.json", "lambda", "CreateFunction", None),
+    ("tasks-function.json", "lambda", "CreateFunction", None),
+    ("tasks-events.json", "lambda", "PutFunctionEventInvokeConfig", None),
 ])
 def test_aws_files_match_the_api_they_are_sent_to(name, service, operation, member):
     from botocore.session import get_session
@@ -595,7 +599,7 @@ def test_aws_limits_agree_with_each_other_and_cap_the_gpu():
     assert scaling["FunctionScalingConfig"] == {
         "MinExecutionEnvironments": 0, "MaxExecutionEnvironments": 1}
     assert provider["PerExecutionEnvironmentMaxConcurrency"] == 1
-    assert _aws_file("capacity-provider.json")["CapacityProviderScalingConfig"]["MaxVCpuCount"] == 8
+    assert _aws_file("capacity-provider.json")["CapacityProviderScalingConfig"]["MaxVCpuCount"] == 12
     assert scaling["Qualifier"] == "$LATEST.PUBLISHED"
     assert _aws_file("queue-trigger.json")["FunctionName"].endswith(":$LATEST.PUBLISHED")
 
@@ -608,9 +612,12 @@ def test_aws_files_are_filled_in_completely_and_grant_nothing_wide(tmp_path):
     spec.loader.exec_module(tool)
     values = {"ACCOUNT_ID": "123456789012", "REGION": "eu-west-1", "BUCKET_NAME": "a-bucket",
               "SITE_DOMAIN": "fish.example.org", "SUBNET_ID_1": "subnet-1a", "SUBNET_ID_2": "subnet-2b",
-              "LAMBDA_SECURITY_GROUP_ID": "sg-3c", "IMAGE_TAG": "v1"}
+              "LAMBDA_SECURITY_GROUP_ID": "sg-3c", "IMAGE_TAG": "v1",
+              "TRIAL_DOMAIN": "new.example.org", "PRIVATE_SUBNET_ID_1": "subnet-3c",
+              "PRIVATE_SUBNET_ID_2": "subnet-4d", "WEB_SECURITY_GROUP_ID": "sg-5e",
+              "WEBSITE_IMAGE_TAG": "v1"}
     paths = tool.templates()
-    assert len(paths) == 13
+    assert len(paths) == 20
     for path in paths:
         text = tool.fill(path.read_text(encoding="utf-8"), values)
         json.loads(text)

@@ -11,6 +11,7 @@ import type {
   Video,
   VideoAnalytics,
   VideoAnnotation,
+  VideoAnnotationStarted,
   VideoFacets,
   VideoListRow,
   VideoPage,
@@ -84,8 +85,13 @@ export function deleteVideo(videoId: string): Promise<void> {
   return request(`/videos/${encodeURIComponent(videoId)}`, { method: 'DELETE' });
 }
 
-export function annotateVideo(videoId: string): Promise<VideoAnnotation> {
-  return request<VideoAnnotation>(`/videos/${encodeURIComponent(videoId)}/annotate`, {
+/** True while the server is still drawing this video's annotated copy. */
+export function isAnnotating(video: Pick<Video, 'annotation_state'>): boolean {
+  return video.annotation_state === 'working' || video.annotation_state === 'joining';
+}
+
+export function annotateVideo(videoId: string): Promise<VideoAnnotation | VideoAnnotationStarted> {
+  return request<VideoAnnotation | VideoAnnotationStarted>(`/videos/${encodeURIComponent(videoId)}/annotate`, {
     method: 'POST',
   });
 }
@@ -94,10 +100,20 @@ export function fetchFishClips(videoId: string): Promise<TrackClip[]> {
   return request<TrackClip[]>(`/videos/${encodeURIComponent(videoId)}/fish-clips`);
 }
 
-export function generateFishClips(videoId: string): Promise<TrackClip[]> {
-  return request<TrackClip[]>(`/videos/${encodeURIComponent(videoId)}/fish-clips`, {
-    method: 'POST',
-  });
+const CLIP_POLL_MS = 5_000;
+
+/** Resolves when every clip is ready, including those the server cuts in the background. */
+export async function generateFishClips(videoId: string): Promise<TrackClip[]> {
+  const path = `/videos/${encodeURIComponent(videoId)}/fish-clips`;
+  let { data, response } = await requestWithResponse<TrackClip[]>(path, { method: 'POST' });
+  while (response.headers.get('X-Clips-State') === 'cutting') {
+    await new Promise((resolve) => window.setTimeout(resolve, CLIP_POLL_MS));
+    ({ data, response } = await requestWithResponse<TrackClip[]>(path));
+  }
+  if (response.headers.get('X-Clips-State') === 'failed') {
+    throw new Error(`Only ${data.length} clips could be cut. Generate them again to continue.`);
+  }
+  return data;
 }
 
 /**

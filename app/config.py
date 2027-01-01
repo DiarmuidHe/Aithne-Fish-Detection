@@ -137,6 +137,9 @@ class Settings(BaseSettings):
     allowed_hosts: str = "*"
 
     database_url: str = "postgresql+psycopg://fish:fish@localhost:5432/fish_monitor"
+    # Connections this process keeps, and how many more it may open when busy.
+    db_pool_size: int = Field(default=5, ge=1)
+    db_max_overflow: int = Field(default=10, ge=0)
     auto_create_tables: bool = False
 
     # The built single-page app. FastAPI serves it; there is no Node at runtime.
@@ -167,6 +170,14 @@ class Settings(BaseSettings):
     s3_upload_link_seconds: int = Field(default=3600, ge=60, le=6 * 3600)
     # Tests only: an S3/SQS simulator in place of AWS.
     aws_endpoint_url: str = ""
+    # Set by app.lambda_start. Lambda freezes the process between requests, so nothing
+    # may be left running once a response has been sent.
+    on_lambda: bool = False
+    # The Lambda function that draws annotated videos, in parts, and cuts fish clips.
+    # Empty: done here, while the browser waits.
+    annotation_function: str = ""
+    annotation_part_seconds: float = Field(default=150.0, ge=10)
+    annotation_max_parts: int = Field(default=8, ge=1, le=50)
     sqs_queue_url: str = ""
     # A queued job Lambda never picked up is closed after this long, so it can be
     # retried. Generous, because starting a GPU and clearing a backlog both take time.
@@ -258,6 +269,9 @@ class Settings(BaseSettings):
     # the viewer, never as part of drawing a table, and then cached like the first.
     species_reference_gallery_size: int = Field(default=6, ge=0, le=24)
 
+    # How hard H.264 works on an annotated video. Faster presets make larger files.
+    annotation_preset: Literal["ultrafast", "superfast", "veryfast", "faster", "fast", "medium"] = "fast"
+    annotation_crf: int = Field(default=20, ge=0, le=51)
     clip_padding_seconds: float = Field(default=0.6, ge=0)
     clip_zoom_margin: float = Field(default=2.2, ge=1.0)
     clip_min_crop_pixels: int = Field(default=128, ge=16)
@@ -525,6 +539,8 @@ class Settings(BaseSettings):
                 raise ValueError("S3_BUCKET must be a bucket name without dots")
             if self.max_upload_bytes > 5 * 1024**3:
                 raise ValueError("MAX_UPLOAD_BYTES cannot exceed 5 GiB with S3 uploads")
+        if self.annotation_function and self.storage_backend != "s3":
+            raise ValueError("ANNOTATION_FUNCTION needs STORAGE_BACKEND=s3")
         if self.job_queue_backend == "sqs":
             if not self.sqs_queue_url:
                 raise ValueError("JOB_QUEUE_BACKEND=sqs needs SQS_QUEUE_URL")

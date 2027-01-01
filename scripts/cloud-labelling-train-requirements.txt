@@ -4,7 +4,6 @@
 # --no-deps --require-hashes, so pip can never replace the AMI's torch or CUDA.
 # Same versions as the repo's two locks:
 # - scripts/cloud-labelling-archive-requirements.txt (SAM 3 screening), copied verbatim;
-# - lap 0.5.13, for Ultralytics' BoT-SORT (the laptop's version);
 # - scripts/student-requirements.txt (RF-DETR 1.11.2 and its train extra), with PyPI's Linux
 #   CPython 3.13 x86_64 hashes in place of the laptop's Windows CPython 3.12 ones;
 # - huggingface-hub, httpx2, httpcore2 and truststore, which transformers imports at start-up
@@ -28,9 +27,6 @@ wcwidth==0.9.2 \
     --hash=sha256:751bef0ab404b6a1dc028b56b4b85d46486be1c55833f80da533e42dc691f389
 clip @ https://github.com/ultralytics/CLIP/archive/7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40.zip \
     --hash=sha256:ea6799c740f2725175edee0881de9f354086e801dd33d4f43b17d18c8238fb54
-# --- BoT-SORT
-lap==0.5.13 \
-    --hash=sha256:508f6360c7bf2c59d89adff7dba8fd39166573d23f002f54a678c2e026b614cc
 # --- from student-requirements.txt (Linux CPython 3.13 wheels)
 accelerate==1.15.0 \
     --hash=sha256:97eacca0b73e45cb867dbf8c5d5d4dc32219544300e0c8992c7334dc2ef33cec

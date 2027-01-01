@@ -29,6 +29,8 @@ class VideoRead(BaseModel):
     pipeline_name: str
     confidence_threshold: float
     annotated_at: datetime | None
+    annotation_state: str | None
+    annotation_error: str | None
     is_live_recording: bool
     source_session_id: uuid.UUID | None
     latest_job: JobRead | None
@@ -94,6 +96,13 @@ class VideoAnnotationRead(BaseModel):
     height: int
     frame_count: int
     url: str
+
+
+class VideoAnnotationStarted(BaseModel):
+    """The annotated video is being drawn in the background; the video says when it is done."""
+
+    video_id: uuid.UUID
+    annotation_state: str
 
 
 class UploadOptions(BaseModel):

@@ -84,6 +84,9 @@ def production_problems(settings: Settings) -> list[str]:
         problems.append("ALLOWED_HOSTS must list this site's hostnames")
     if settings.cvat_dev_mode:
         problems.append("CVAT_DEV_MODE is a development tool and must be off")
+    if settings.on_lambda and settings.fishial_enabled:
+        # Its work continues after the response, when Lambda has already stopped the process.
+        problems.append("FISHIAL_ENABLED is not supported on Lambda")
     url = make_url(settings.database_url)
     if not url.drivername.startswith("postgresql"):
         problems.append("DATABASE_URL must be PostgreSQL")

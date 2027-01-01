@@ -24,6 +24,12 @@ PLACEHOLDERS = {
     "SUBNET_ID_2": r"subnet-[0-9a-f]+",
     "LAMBDA_SECURITY_GROUP_ID": r"sg-[0-9a-f]+",
     "IMAGE_TAG": r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}",
+    # The website on Lambda.
+    "TRIAL_DOMAIN": r"[a-z0-9-]+(\.[a-z0-9-]+)+",
+    "PRIVATE_SUBNET_ID_1": r"subnet-[0-9a-f]+",
+    "PRIVATE_SUBNET_ID_2": r"subnet-[0-9a-f]+",
+    "WEB_SECURITY_GROUP_ID": r"sg-[0-9a-f]+",
+    "WEBSITE_IMAGE_TAG": r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}",
 }
 FIND = re.compile(r"\b(" + "|".join(PLACEHOLDERS) + r")\b")
 

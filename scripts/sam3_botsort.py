@@ -27,7 +27,8 @@ Everything generated goes under ``data/outputs/sam3-botsort-<UTC date>/``. ``jou
 there records each step's inputs, settings, hashes, timings and status; a completed step
 with unchanged inputs is never redone, and the SAM 3 GPU, training and VIAME budgets are
 charged from it. Nothing here writes to the database, uploads, jobs, review decisions or
-CVAT. Ultralytics (trackers, SAM 3 code) is AGPL-3.0.
+CVAT. Ultralytics (SAM 3 code) is AGPL-3.0. Runs before 2026-12-31 also used its trackers; now
+both tracker names mean the project's own (``app/services/box_tracking.py``).
 """
 from __future__ import annotations
 
@@ -879,12 +880,12 @@ def time_split(frames: int, fps: float, *, train: float = .75, test: float = .20
 
 def tracker_candidates(fps: float, matches: tuple[float, ...] = (.8,)) -> dict:
     """The BrackishMOT grid: three threshold sets x three track lifetimes x score fusion
-    on/off (x first-association match bounds), for BoT-SORT and Ultralytics' ByteTrack.
-    Version 1 (fixed before any scoring) kept Ultralytics' match bound 0.8, i.e. IoU >= 0.2;
+    on/off (x first-association match bounds), for both tracker names.
+    Version 1 (fixed before any scoring) kept the match bound 0.8, i.e. IoU >= 0.2;
     version 2 adds 0.95 (IoU >= 0.05), closer to VIAME production's 0.98."""
     from app.services.box_tracking import TrackerSettings
 
-    thresholds = {"viame": (.45, .50, .10), "mid": (.35, .40, .10), "ultralytics": (.25, .25, .10)}
+    thresholds = {"viame": (.45, .50, .10), "mid": (.35, .40, .10), "open": (.25, .25, .10)}
     grid = {}
     for kind in ("botsort", "bytetrack"):
         for high, new, low in thresholds.values():
@@ -899,7 +900,7 @@ def tracker_candidates(fps: float, matches: tuple[float, ...] = (.8,)) -> dict:
 
 
 # Version 1 is the grid fixed before scoring, and its selection is the one used. Version 2
-# was added after version 1 showed Ultralytics' strict default matching losing fish that
+# was added after version 1 showed the strict default matching losing fish that
 # move far between 4 FPS frames; it is selected on the tuning split only and reported
 # beside v1 as an exploratory check, never used downstream.
 GRID_VERSIONS = {"v1": (.8,), "v2": (.8, .95)}
@@ -907,7 +908,7 @@ SELECTED_VERSION = "v1"
 
 
 def track_rows(rows: list[dict], frames: list[int], settings, fps: float, carry: list[list[int]] | None = None) -> list[dict]:
-    """Track per-frame boxes with an Ultralytics tracker, feeding every analysed frame in
+    """Track per-frame boxes, feeding every analysed frame in
     order (empty ones too). ``carry`` optionally lists frame segments after which the
     tracker is reset (live mode's 2 s segments); None tracks straight through."""
     import numpy as np
@@ -967,7 +968,7 @@ def track_stage(args) -> dict:
 
 def settings_for(chosen: dict | None, kind: str, fps: float):
     """The BrackishMOT-selected settings for a tracker kind, with the track lifetime in
-    seconds converted to this video's sampled frame rate; Ultralytics defaults otherwise."""
+    seconds converted to this video's sampled frame rate; the defaults otherwise."""
     from app.services.box_tracking import TrackerSettings
 
     if not chosen or kind not in chosen:
@@ -981,7 +982,6 @@ def settings_for(chosen: dict | None, kind: str, fps: float):
 
 BRACKISH = OUTPUTS / "murky-water-20261011" / "part1"
 IMPORTED = Path("data/training/brackishmot-v1")
-BRACKISH_IMAGES = Path("data/external/brackishmot")
 BRACKISH_FPS = 15.0
 VIAME_TAG = "h0.45-n0.50-l0.10-s0.10-b30"  # VIAME production ByteTrack in the murky-water replays
 
@@ -997,7 +997,7 @@ def brackish_detections(sequence: str) -> dict[int, list[dict]]:
 
 
 def brackish_track(sequence: str, positions: list[int], settings, segment_frames: int | None = None,
-                   carry: bool = False, images: bool = False) -> tuple[list[dict], float]:
+                   carry: bool = False) -> tuple[list[dict], float]:
     """MOT rows for one sequence on its analysed frames, and the tracker's seconds.
     ``segment_frames`` splits the analysed frames into live-style segments; with
     ``carry`` the tracker keeps its state across them, otherwise it restarts each one."""
@@ -1015,14 +1015,10 @@ def brackish_track(sequence: str, positions: list[int], settings, segment_frames
         if new_segment and not carry:
             tracker.reset()
             offset += 100000
-        image = None
-        if images:
-            import cv2
-            image = cv2.imread(str(BRACKISH_IMAGES / sequence / "img1" / f"{frame:06d}.jpg"))
         boxes = detections.get(frame, [])
         started = time.perf_counter()
         out = tracker.update(frame, np.array([b["box"] for b in boxes]).reshape(-1, 4),
-                             np.array([b["confidence"] for b in boxes]), image=image)
+                             np.array([b["confidence"] for b in boxes]))
         elapsed += time.perf_counter() - started
         for row in out:
             x1, y1, x2, y2 = row["box"]
@@ -1085,7 +1081,7 @@ def rank(results: dict, base: dict) -> list[str]:
 
 
 def brackishmot_stage(args) -> dict:
-    """Part 4.1: BoT-SORT (and Ultralytics ByteTrack as a control) over VIAME's saved
+    """Part 4.1: BoT-SORT (and ByteTrack as a control) over VIAME's saved
     BrackishMOT detections, tuned on the murky-water tuning split and scored on held-out
     sequences against real labels. No GPU."""
     root = args.root or resolve_root(None, None)
@@ -1142,8 +1138,6 @@ def brackishmot_stage(args) -> dict:
                                          {"segment_seconds": 2.0, "selected": result["live-4fps"]["botsort"]["best"]},
                                          lambda heartbeat, result=result: brackish_segments(root, manifest, result))
         outcome[version] = result
-    outcome["gmc"] = journal.run("brackishmot/gmc", "cpu", {}, {"sequences": 3},
-                                 lambda heartbeat: brackish_gmc(root, manifest, outcome["v1"]))
     final = outcome[SELECTED_VERSION]
     journal.decide("brackishmot_settings", {kind: settings_seconds(final["batch-10fps"][kind]["settings"], 10.0)
                                             for kind in ("botsort", "bytetrack")} | {"grid_version": SELECTED_VERSION})
@@ -1201,63 +1195,20 @@ def brackish_segments(root: Path, manifest: dict, outcome: dict) -> dict:
                     "compare boxes (TP/FP/FN). Carry rows keep IDs across segments."}
 
 
-def brackish_gmc(root: Path, manifest: dict, outcome: dict) -> dict:
-    """Camera-motion compensation cost on a fixed camera: BoT-SORT with sparse optical
-    flow (reading every analysed image) against no compensation, on three held-out
-    sequences with fish at 10 FPS."""
-    from dataclasses import replace
-
-    from app.services.box_tracking import TrackerSettings
-
-    profile = "batch-10fps"
-    sequences = [s for s in manifest["split"]["held_out"] if manifest["sequences"][s]["fish_boxes"]][:3]
-    chosen = TrackerSettings(**outcome[profile]["botsort"]["settings"])
-    results = {}
-    for method in ("none", "sparseOptFlow"):
-        settings = replace(chosen, gmc_method=method)
-        producer = lambda sequence, positions, s=settings: brackish_track(sequence, positions, s, images=True)
-        results[method] = mot_summary(brackish_evaluate(root, f"gmc/{method}", profile, sequences, manifest, producer))
-    # How far the estimated camera motion moves a point, frame to frame (pixels).
-    import cv2
-    import numpy as np
-    from ultralytics.trackers.utils.gmc import GMC
-
-    shifts = []
-    for sequence in sequences:
-        gmc = GMC(method="sparseOptFlow")
-        for position in [i for i in manifest["analysed_positions"][profile]
-                         if i < manifest["sequences"][sequence]["frames"]]:
-            warp = gmc.apply(cv2.imread(str(BRACKISH_IMAGES / sequence / "img1" / f"{position + 1:06d}.jpg")))
-            centre = np.array([960.0, 540.0, 1.0])
-            shifts.append(float(np.hypot(*(warp @ centre - centre[:2]))))
-    shifts.sort()
-    return {"sequences": sequences, "results": results,
-            "estimated_camera_shift_px": {"median": shifts[len(shifts) // 2], "p95": shifts[int(.95 * (len(shifts) - 1))],
-                                          "max": shifts[-1], "frames": len(shifts)},
-            "note": "ms_per_frame is the tracker update alone, including GMC; image decoding is excluded."}
-
-
 # ------------------------------------------------------------------ facts --
 
 def facts_stage(args) -> dict:
-    """Part 0 facts that need no GPU: the installed trackers and SAM 3 requirements."""
-    import importlib.metadata
-
+    """Part 0 facts that need no GPU: the tracker and SAM 3 requirements."""
     from scripts.sam3_autolabel import SAM3_CHECKPOINT, missing_message, missing_requirements
 
     root = args.root or resolve_root(None, None)
     import ultralytics
-    from ultralytics.utils import YAML
 
-    cfg = Path(ultralytics.__file__).parent / "cfg" / "trackers"
     result = {"ultralytics": ultralytics.__version__, "ultralytics_licence": "AGPL-3.0",
-              "botsort_yaml": YAML.load(cfg / "botsort.yaml"), "bytetrack_yaml": YAML.load(cfg / "bytetrack.yaml"),
-              "lap": importlib.metadata.version("lap"),
-              "track_buffer_unit": "tracker calls (ultralytics/trackers/byte_tracker.py: max_frames_lost = track_buffer)",
+              "tracker": "app/services/box_tracking.py (this project's own, no Ultralytics)",
+              "track_buffer_unit": "tracker calls",
               "new_track_confirmation": "a track started after the first frame must match on the next call",
-              "external_detections": "app/services/box_tracking.py Detections (conf, cls, xyxy, xywh arrays)",
-              "reid": "with_reid False; model 'auto' reads YOLO backbone features only, so external boxes get none",
-              "gmc": "sparseOptFlow by default; needs the frame image; off ('none') for a fixed camera",
+              "reid": "not supported", "gmc": "not supported: the cameras are fixed",
               "sam3_loader": "ultralytics.models.sam SAM3VideoSemanticPredictor (build_sam3)",
               "sam3_missing_requirements": missing_requirements(),
               "sam3_checkpoint_present": SAM3_CHECKPOINT.is_file(),

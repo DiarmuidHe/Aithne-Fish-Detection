@@ -38,6 +38,7 @@ from app.schemas.video import (
     UploadStart,
     UploadTicket,
     VideoAnnotationRead,
+    VideoAnnotationStarted,
     VideoFacets,
     VideoListRead,
     VideoRead,
@@ -58,7 +59,7 @@ from app.services.track_clip import (
     generate_track_clips,
     stored_clips,
 )
-from app.services import direct_upload
+from app.services import annotation_parts, background_clips, direct_upload
 from app.services.job_queue import JobDispatchError
 from app.services.storage import content_type_for, is_remote
 from app.services.track_thumbnail import generate_video_thumbnails
@@ -297,19 +298,24 @@ def requested_detection_model(settings: Settings, model_id: str | None) -> Detec
     return model
 
 
-@router.post("/{video_id}/annotate", response_model=VideoAnnotationRead)
+@router.post("/{video_id}/annotate", response_model=VideoAnnotationRead | VideoAnnotationStarted)
 def create_annotated_video(
     video_id: uuid.UUID,
+    response: Response,
     include_species: bool = Query(True),
     db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
-) -> VideoAnnotationRead:
+) -> VideoAnnotationRead | VideoAnnotationStarted:
     video = db.scalars(select(Video).where(Video.id == video_id).with_for_update()).first()
     if video is None:
         raise HTTPException(404, "Video not found")
     _require_completed_processing(video)
 
     try:
+        if settings.annotation_function:
+            annotation_parts.start(db, video, settings, include_species)
+            response.status_code = status.HTTP_202_ACCEPTED
+            return VideoAnnotationStarted(video_id=video.id, annotation_state=video.annotation_state)
         result = generate_annotated_video(
             db=db,
             video=video,
@@ -346,17 +352,23 @@ def get_annotated_video(
 @router.post("/{video_id}/fish-clips", response_model=list[TrackClipRead])
 def create_fish_clips(
     video_id: uuid.UUID,
+    response: Response,
     accepted_only: bool = Query(True),
     refresh: bool = Query(False),
     db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
 ) -> list[TrackClipRead]:
-    """Cut one short cropped clip per fish, reusing clips that already exist."""
+    """Cut one short cropped clip per fish, reusing clips that already exist.
+
+    ``X-Clips-State: cutting`` in the answer means that the rest are cut in the background.
+    """
 
     video = _get_video_or_404(db, video_id)
     _require_completed_processing(video)
     tracks = _clip_tracks(db, video, accepted_only)
     try:
+        if settings.annotation_function and background_clips.start(video, tracks, settings, refresh):
+            return list_fish_clips(video_id, response, accepted_only, db, settings)
         results = generate_track_clips(
             db=db, video=video, tracks=tracks, settings=settings, refresh=refresh
         )
@@ -369,6 +381,7 @@ def create_fish_clips(
 @router.get("/{video_id}/fish-clips", response_model=list[TrackClipRead])
 def list_fish_clips(
     video_id: uuid.UUID,
+    response: Response,
     accepted_only: bool = Query(True),
     db: Session = Depends(get_user_db),
     settings: Settings = Depends(get_settings),
@@ -379,6 +392,8 @@ def list_fish_clips(
     tracks = _clip_tracks(db, video, accepted_only)
     by_id = {track.id: track for track in tracks}
     stored = stored_clips(video.id, settings)
+    if state := background_clips.state(video.id, stored):
+        response.headers["X-Clips-State"] = state
     clips = [existing_clip(track, settings, stored) for track in tracks]
     return [clip_response(clip, by_id.get(clip.track_id)) for clip in clips if clip is not None]
 

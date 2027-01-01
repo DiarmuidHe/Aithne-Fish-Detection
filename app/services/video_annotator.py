@@ -130,7 +130,8 @@ def generate_annotated_video(
         _remove_file(temp_path)
         raise SourceVideoUnreadableError()
 
-    _make_browser_compatible(temp_path, settings.viame_timeout_seconds)
+    _make_browser_compatible(temp_path, settings.viame_timeout_seconds, settings.annotation_preset,
+                             settings.annotation_crf)
 
     try:
         os.replace(temp_path, output_path)
@@ -148,6 +149,7 @@ def generate_annotated_video(
 
     annotated_at = utc_now()
     try:
+        video.discard_annotation()
         video.annotated_video_path = location
         video.annotated_at = annotated_at
         db.add(video)
@@ -240,7 +242,11 @@ def _render_video(
     video: Video,
     annotations_by_frame: dict[int, list[FrameAnnotation]],
     include_species: bool,
+    first_frame: int = 0,
+    last_frame: int | None = None,
 ) -> tuple[float, int, int, int]:
+    """Draw frames ``first_frame`` up to, not including, ``last_frame``, or to the end."""
+
     capture = cv2.VideoCapture(str(source_path))
     writer = None
     try:
@@ -248,14 +254,22 @@ def _render_video(
             raise SourceVideoUnreadableError()
 
         source_fps = _valid_fps(capture.get(cv2.CAP_PROP_FPS)) or _valid_fps(video.fps) or 30.0
+        # Counted rather than jumped to: detections are numbered in decoding order, and a
+        # jump in a compressed video can land on a neighbouring frame.
+        for _ in range(first_frame):
+            if not capture.grab():
+                # The video is shorter than its details said: nothing left for this part.
+                return source_fps, 0, 0, 0
         success, frame = capture.read()
         if not success or frame is None:
+            if first_frame:
+                return source_fps, 0, 0, 0
             raise SourceVideoUnreadableError()
 
         height, width = frame.shape[:2]
         writer = _open_video_writer(cv2, temp_path, source_fps, width, height)
 
-        frame_number = 0
+        frame_number = first_frame
         frames_written = 0
         while success and frame is not None:
             for annotation in annotations_by_frame.get(frame_number, []):
@@ -263,6 +277,8 @@ def _render_video(
             writer.write(frame)
             frames_written += 1
             frame_number += 1
+            if frame_number == last_frame:
+                break
             success, frame = capture.read()
 
         return source_fps, width, height, frames_written
@@ -394,5 +410,6 @@ def _ensure_under_root(path: Path, output_root: Path) -> None:
         raise AnnotationPathError() from exc
 
 
-def _make_browser_compatible(path: Path, timeout_seconds: int) -> None:
-    video_media.make_browser_compatible(path, timeout_seconds)
+def _make_browser_compatible(path: Path, timeout_seconds: int, preset: str = "fast",
+                             crf: int = 20) -> None:
+    video_media.make_browser_compatible(path, timeout_seconds, preset, crf)

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Video, VideoListRow } from '@/api/types';
 import {
   annotateVideo,
+  isAnnotating,
   deleteVideo,
   fetchFacets,
   fetchVideos,
@@ -63,8 +64,8 @@ export function LibraryRoute() {
   const facets = useQuery({ queryKey: ['facets'], queryFn: fetchFacets, staleTime: 30_000 });
 
   const rows = videos.data?.rows ?? [];
-  const anyActive = rows.some((row) =>
-    ['queued', 'processing'].includes(row.processing_status),
+  const anyActive = rows.some(
+    (row) => ['queued', 'processing'].includes(row.processing_status) || isAnnotating(row),
   );
   const interval = useConditionalPoll(anyActive);
 
@@ -92,9 +93,12 @@ export function LibraryRoute() {
 
   const annotate = useMutation({
     mutationFn: (video: VideoListRow) => annotateVideo(video.id),
-    onSuccess: () => {
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ['videos'] });
-      toast.add({ title: 'Annotated video is ready', type: 'success' });
+      toast.add({
+        title: 'url' in result ? 'Annotated video is ready' : 'Drawing the annotated video',
+        type: 'success',
+      });
     },
     onError: (error) =>
       toast.add({ title: 'Annotation failed', description: message(error), type: 'error' }),

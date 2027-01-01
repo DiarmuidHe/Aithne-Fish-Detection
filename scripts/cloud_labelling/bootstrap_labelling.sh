@@ -60,8 +60,8 @@ import importlib
 import json
 import sys
 
-needed = ("torch", "torchvision", "cv2", "numpy", "psutil", "lap", "clip", "timm", "ultralytics.models.sam",
-          "ultralytics.models.sam.predict", "ultralytics.trackers.bot_sort", "ultralytics.trackers.utils.gmc",
+needed = ("torch", "torchvision", "cv2", "numpy", "psutil", "scipy", "clip", "timm", "ultralytics.models.sam",
+          "ultralytics.models.sam.predict",
           "rfdetr", "pytorch_lightning", "app.services.box_tracking", "app.services.static_filter",
           "scripts.sam3_stages", "scripts.student_detector", "scripts.hard_negatives")
 failed = {}
